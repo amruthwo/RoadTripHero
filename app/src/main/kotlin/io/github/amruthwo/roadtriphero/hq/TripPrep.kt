@@ -6,7 +6,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
+import io.github.amruthwo.roadtriphero.Prefs
 import android.os.StatFs
 import android.provider.OpenableColumns
 import android.util.Log
@@ -42,8 +45,9 @@ private const val TAG = "RTH-Prep"
 
 /**
  * Trip Prep: finds videos that won't play everywhere (MKV on iPads, 1080p HEVC on old tablets) and
- * converts them on the phone to MP4 (H.264 + AAC) at a chosen size. The original file is kept; the
- * converted copy lives in the app's own storage and can be undone.
+ * converts them on the phone to MP4 (H.264 + AAC) at a chosen size. The original file is kept. The copy is
+ * saved next to it as "Name (RTH 720p).mp4" when the video came from an added folder (Trip Prep needs write
+ * access to it); videos added one by one keep their copy in the app's own storage. Undo deletes the copy.
  */
 @OptIn(UnstableApi::class)
 object TripPrep {
@@ -62,13 +66,14 @@ object TripPrep {
         val issues: Set<Issue>,
     )
 
-    enum class Quality(val label: String, val height: Int?, val videoBitrate: Int) {
-        SAME("Same size", null, 0),
-        HD720("720p (good for most tablets)", 720, 2_500_000),
-        SD480("480p (smallest)", 480, 1_200_000),
+    enum class Quality(val label: String, val height: Int?, val videoBitrate: Int, val tag: String) {
+        SAME("Same size", null, 0, "RTH"),
+        HD720("720p (good for most tablets)", 720, 2_500_000, "RTH 720p"),
+        SD480("480p (smallest)", 480, 1_200_000, "RTH 480p"),
     }
 
-    enum class Status { WAITING, CONVERTING, SWAPPING, DONE, FAILED, CANCELLED }
+    enum class Status { WAITING, CONVERTING, SAVING, SWAPPING, DONE, FAILED, CANCELLED }
+    private val active = setOf(Status.WAITING, Status.CONVERTING, Status.SAVING, Status.SWAPPING)
 
     data class JobState(val id: String, val title: String, val quality: Quality, val status: Status, val progress: Int = 0, val error: String? = null)
 
@@ -154,8 +159,8 @@ object TripPrep {
     fun enqueue(context: Context, items: List<LibraryItem>, quality: Quality) {
         val app = context.applicationContext
         _jobs.update { jobs ->
-            jobs.filter { it.status == Status.WAITING || it.status == Status.CONVERTING || it.status == Status.SWAPPING } +
-                items.filter { i -> jobs.none { it.id == i.id && it.status in setOf(Status.WAITING, Status.CONVERTING, Status.SWAPPING) } }
+            jobs.filter { it.status in active } +
+                items.filter { i -> jobs.none { it.id == i.id && it.status in active } }
                     .map { JobState(it.id, it.title, quality, Status.WAITING) }
         }
         if (runner?.isActive != true) runner = scope.launch { runQueue(app) }
@@ -167,7 +172,7 @@ object TripPrep {
         setJob(id) { it.copy(status = Status.CANCELLED) }
     }
 
-    fun clearFinished() = _jobs.update { l -> l.filter { it.status == Status.WAITING || it.status == Status.CONVERTING || it.status == Status.SWAPPING } }
+    fun clearFinished() = _jobs.update { l -> l.filter { it.status in active } }
 
     private fun setJob(id: String, f: (JobState) -> JobState) = _jobs.update { l -> l.map { if (it.id == id) f(it) else it } }
 
@@ -185,15 +190,24 @@ object TripPrep {
                 setJob(job.id) { it.copy(status = Status.FAILED, error = error) }
                 continue
             }
-            // Don't change a file while someone is watching it: swap once it's not on any screen.
-            setJob(job.id) { it.copy(status = Status.SWAPPING, progress = 100) }
-            while (Hq.isShowing(item.id)) delay(5_000)
-            val fresh = Hq.libraryItem(item.id) ?: run { out.delete(); continue }
             val (w, h) = withContext(Dispatchers.IO) { dimensions(context, out) }
+            // Next to the original, when we can write there; otherwise the copy stays in our own storage.
+            setJob(job.id) { it.copy(status = Status.SAVING, progress = 100) }
+            val saved = withContext(Dispatchers.IO) { runCatching { saveNextToOriginal(context, item, job.quality, out) } }
+            if (saved.isFailure) {
+                out.delete()
+                setJob(job.id) { it.copy(status = Status.FAILED, error = "Couldn't save next to the original: ${saved.exceptionOrNull()?.message}") }
+                continue
+            }
+            val copy = saved.getOrNull()?.also { out.delete() } ?: Uri.fromFile(out)
+            // Don't change a file while someone is watching it: swap once it's not on any screen.
+            setJob(job.id) { it.copy(status = Status.SWAPPING) }
+            while (Hq.isShowing(item.id)) delay(5_000)
+            val fresh = Hq.libraryItem(item.id) ?: run { withContext(Dispatchers.IO) { deleteCopy(context, copy.toString()) }; continue }
             val oldConverted = fresh.uri.takeIf { fresh.originalUri != null }
-            Hq.replaceLibraryItem(fresh.copy(uri = Uri.fromFile(out).toString(), width = w, height = h,
+            Hq.replaceLibraryItem(fresh.copy(uri = copy.toString(), width = w, height = h,
                 originalUri = fresh.originalUri ?: fresh.uri))
-            oldConverted?.let { deleteOurFile(context, it) }
+            oldConverted?.let { withContext(Dispatchers.IO) { deleteCopy(context, it) } }
             setJob(job.id) { it.copy(status = Status.DONE) }
             withContext(Dispatchers.IO) { checkAll(context) }
         }
@@ -253,9 +267,96 @@ object TripPrep {
         } catch (e: Exception) { 0 to 0 } finally { runCatching { mmr.release() } }
     }
 
-    private fun deleteOurFile(context: Context, uri: String) {
-        val path = Uri.parse(uri).path ?: return
-        if (Uri.parse(uri).scheme == "file" && path.startsWith(outDir(context).path)) File(path).delete()
+    // ------------------------------------------------------------------ where copies go
+
+    /** The added folder a video came from, if it came from one. */
+    fun rootFor(item: LibraryItem): LibraryRoot? {
+        val uri = item.originalUri ?: item.uri
+        return Prefs.libraryRoots.firstOrNull { uri.startsWith(it.treeUri + "/document/") }
+    }
+
+    fun canWrite(context: Context, root: LibraryRoot): Boolean =
+        context.contentResolver.persistedUriPermissions.any { it.uri.toString() == root.treeUri && it.isWritePermission }
+
+    /** Folders Trip Prep must be allowed to write to before it can save these videos' copies next to them. */
+    fun rootsNeedingAccess(context: Context, items: List<LibraryItem>): List<LibraryRoot> =
+        items.mapNotNull { rootFor(it) }.distinct().filterNot { canWrite(context, it) }
+
+    /** The user picked [picked] again to let Trip Prep write there. False if it isn't one of the added folders. */
+    fun grantWrite(context: Context, picked: Uri): Boolean {
+        if (Prefs.libraryRoots.none { it.treeUri == picked.toString() }) return false
+        Library.keepAccess(context, picked)
+        return Prefs.libraryRoots.first { it.treeUri == picked.toString() }.let { canWrite(context, it) }
+    }
+
+    /**
+     * Copies [file] into the original's folder as "Name (RTH 720p).mp4" and returns the new document, or null
+     * when the video wasn't added from a folder we can write to. Throws if the copy itself fails. Slow: IO thread.
+     */
+    private fun saveNextToOriginal(context: Context, item: LibraryItem, quality: Quality, file: File): Uri? {
+        val root = rootFor(item)?.takeIf { canWrite(context, it) } ?: return null
+        val cr = context.contentResolver
+        val original = Uri.parse(item.originalUri ?: item.uri)
+        val docId = DocumentsContract.getDocumentId(original)
+        val parentId = parentDocId(context, original, docId) ?: return null
+        val parent = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(root.treeUri), parentId)
+        val name = cr.query(original, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?: item.title
+        // If the name is taken, the folder's provider adds " (1)".
+        val target = DocumentsContract.createDocument(cr, parent, "video/mp4", "${name.substringBeforeLast('.')} (${quality.tag}).mp4")
+            ?: error("the folder refused a new file")
+        try {
+            (cr.openOutputStream(target) ?: error("can't write")).use { o -> file.inputStream().use { it.copyTo(o, 1 shl 20) } }
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(cr, target) }
+            throw e
+        }
+        return target
+    }
+
+    private fun parentDocId(context: Context, doc: Uri, docId: String): String? {
+        if (Build.VERSION.SDK_INT >= 26) {
+            runCatching { DocumentsContract.findDocumentPath(context.contentResolver, doc)?.path }.getOrNull()
+                ?.takeIf { it.size >= 2 }?.let { return it[it.size - 2] }
+        }
+        // Local storage ids look like "primary:Movies/Kids/film.mkv".
+        return when {
+            '/' in docId -> docId.substringBeforeLast('/')
+            ':' in docId -> docId.substringBefore(':') + ":"
+            else -> null
+        }
+    }
+
+    /** Deletes a Trip Prep copy: one next to the original, or one in our own storage. */
+    private fun deleteCopy(context: Context, uri: String) {
+        val u = Uri.parse(uri)
+        when (u.scheme) {
+            "file" -> u.path?.takeIf { it.startsWith(outDir(context).path) }?.let { File(it).delete() }
+            "content" -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, u) }
+        }
+    }
+
+    /**
+     * Copies made by 0.5.0/0.5.1 live in our own storage: move each next to its original (when allowed and
+     * not on a screen right now).
+     */
+    fun moveOldCopies(context: Context) = scope.launch {
+        for (item in Hq.library.value) {
+            if (_jobs.value.any { it.status in active }) return@launch
+            val u = Uri.parse(item.uri)
+            if (u.scheme != "file" || item.originalUri == null || Hq.isShowing(item.id)) continue
+            val f = File(u.path ?: continue)
+            if (!f.exists()) continue
+            val q = Quality.entries.firstOrNull { f.name.contains("-${it.name.lowercase()}-") } ?: Quality.SAME
+            val target = withContext(Dispatchers.IO) { runCatching { saveNextToOriginal(context, item, q, f) }.getOrNull() } ?: continue
+            val fresh = Hq.libraryItem(item.id)
+            if (fresh == null || fresh.uri != item.uri || Hq.isShowing(item.id)) {
+                withContext(Dispatchers.IO) { deleteCopy(context, target.toString()) }
+                continue
+            }
+            Hq.replaceLibraryItem(fresh.copy(uri = target.toString()))
+            f.delete()
+        }
     }
 
     /** Goes back to the original file and deletes the converted copy. */
@@ -263,13 +364,15 @@ object TripPrep {
         val original = item.originalUri ?: return
         if (Hq.isShowing(item.id)) return
         Hq.replaceLibraryItem(item.copy(uri = original, originalUri = null))
-        deleteOurFile(context, item.uri)
-        scope.launch { checkAll(context) }
+        scope.launch {
+            withContext(Dispatchers.IO) { deleteCopy(context, item.uri) }
+            checkAll(context)
+        }
     }
 
-    /** Deletes converted copies no video uses any more (e.g. after removing it from the library). */
+    /** Deletes converted copies (and leftovers) in our own storage that no video uses any more. */
     fun cleanOrphans(context: Context) {
-        if (_jobs.value.any { it.status == Status.CONVERTING || it.status == Status.SWAPPING }) return
+        if (_jobs.value.any { it.status in active }) return
         val used = Hq.library.value.mapNotNull { Uri.parse(it.uri).takeIf { u -> u.scheme == "file" }?.path }.toSet()
         outDir(context).listFiles()?.filter { it.path !in used }?.forEach { it.delete() }
     }

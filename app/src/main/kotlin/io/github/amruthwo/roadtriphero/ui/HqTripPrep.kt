@@ -21,6 +21,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.mutableIntStateOf
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.layout.FlowRow
@@ -65,7 +71,7 @@ fun TripPrepCard() {
     val ids = library.map { it.id }.toSet()
     val ipad = checks.filter { it.key in ids && TripPrep.Issue.IPAD in it.value.issues }.size
     val heavy = checks.filter { it.key in ids && TripPrep.Issue.HEAVY in it.value.issues }.size
-    val running = jobs.filter { it.status == TripPrep.Status.WAITING || it.status == TripPrep.Status.CONVERTING || it.status == TripPrep.Status.SWAPPING }
+    val running = jobs.filter { it.status == TripPrep.Status.WAITING || it.status == TripPrep.Status.CONVERTING || it.status == TripPrep.Status.SAVING || it.status == TripPrep.Status.SWAPPING }
     Card(onClick = { open = true }) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.AutoFixHigh, null, tint = MaterialTheme.colorScheme.primary)
@@ -109,8 +115,17 @@ private fun TripPrepDialog(onClose: () -> Unit) {
     val needs = notConverted.filter { checks[it.id]?.issues?.isNotEmpty() == true }
     val shown = if (showAll) notConverted else needs
     val converted = library.filter { it.originalUri != null }
-    val used = remember(jobs, library) { TripPrep.usedBytes(context) }
-    LaunchedEffect(Unit) { TripPrep.cleanOrphans(context) }
+    var accessTick by remember { mutableIntStateOf(0) }
+    var accessNote by remember { mutableStateOf<String?>(null) }
+    val needAccess = remember(chosen.toList(), accessTick) { TripPrep.rootsNeedingAccess(context, library.filter { it.id in chosen }) }
+    val allowFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            accessNote = if (TripPrep.grantWrite(context, uri)) null else "That's a different folder. Pick the one named below."
+            accessTick++
+            TripPrep.moveOldCopies(context)
+        }
+    }
+    LaunchedEffect(Unit) { TripPrep.cleanOrphans(context); TripPrep.moveOldCopies(context) }
     val free = remember(jobs) { TripPrep.freeBytes(context) }
     val needed = library.filter { it.id in chosen }.sumOf { TripPrep.estimateBytes(it, quality) }
     val size = { b: Long -> Formatter.formatShortFileSize(context, b) }
@@ -132,7 +147,7 @@ private fun TripPrepDialog(onClose: () -> Unit) {
                     )
                     Button(
                         onClick = { TripPrep.enqueue(context, library.filter { it.id in chosen }, quality); chosen.clear() },
-                        enabled = chosen.isNotEmpty() && needed < free, modifier = Modifier.fillMaxWidth(),
+                        enabled = chosen.isNotEmpty() && needed < free && needAccess.isEmpty(), modifier = Modifier.fillMaxWidth(),
                     ) { Text("Convert ${chosen.size} video${if (chosen.size == 1) "" else "s"}") }
                 }
             },
@@ -140,10 +155,24 @@ private fun TripPrepDialog(onClose: () -> Unit) {
             LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Text("Makes MP4 copies that play on every tablet and iPad, using the phone's video hardware. " +
-                        "Your original files stay as they are. Copies are kept in Road Trip Hero's own storage on this phone " +
-                        "(${size(used)} so far) and are removed if you uninstall the app. " +
+                        "Each copy is saved next to its original, named like \"Movie (RTH 720p).mp4\", and plays in its place. " +
+                        "Your original files stay as they are; Undo deletes the copy. " +
                         "Keep HQ open while it works; it's quicker with the phone plugged in.",
                         style = MaterialTheme.typography.bodyMedium)
+                }
+                if (needAccess.isNotEmpty()) item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("To save copies next to the originals, Trip Prep needs permission to add files to " +
+                                (if (needAccess.size == 1) "this folder" else "these folders") +
+                                ". Tap Allow, then choose the same folder and tap \"Use this folder\".",
+                                style = MaterialTheme.typography.bodyMedium)
+                            accessNote?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                            needAccess.forEach { root ->
+                                OutlinedButton({ allowFolder.launch(Uri.parse(root.treeUri)) }) { Text("Allow \"${root.name}\"") }
+                            }
+                        }
+                    }
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,6 +196,7 @@ private fun TripPrepDialog(onClose: () -> Unit) {
                                     when (j.status) {
                                         TripPrep.Status.WAITING -> "Waiting"
                                         TripPrep.Status.CONVERTING -> "${j.progress}%"
+                                        TripPrep.Status.SAVING -> "Saving next to the original…"
                                         TripPrep.Status.SWAPPING -> "Ready · switches over once it's off screen"
                                         TripPrep.Status.DONE -> "Done ✓"
                                         TripPrep.Status.FAILED -> "Failed"

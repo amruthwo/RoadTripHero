@@ -71,8 +71,9 @@ on port 47631, which also serves `/apk` for updates.
 - allowed folders per tablet (`DeviceConfig.folders`): HQ filters that screen's catalog and refuses its
   commands for other videos; the screen hides a disallowed car show ("Something else is on")
 - Trip Prep (hq/TripPrep.kt, Media3 Transformer): checks container and codecs, converts to H.264/AAC MP4 at
-  the same size, 720p or 480p, one at a time on the main looper. The converted copy keeps the library id, swaps
-  in only when that video isn't on any screen, and can be undone (the original file is never touched).
+  the same size, 720p or 480p, one at a time on the main looper, using the hardware encoder. The converted copy
+  keeps the library id, swaps in only when that video isn't on any screen, and can be undone (the original file
+  is never touched).
 
 **Done in v0.5.1 (first device notes):**
 - labels shrink to fit (ui/FitText.kt, Compose autoSize) instead of being cut off; game pills in a row share it
@@ -84,6 +85,14 @@ on port 47631, which also serves `/apk` for updates.
   connected; set from the player's corner button. Not on the web (browsers can't tell Bluetooth apart).
 - browser QR: with the car Wi-Fi on, two codes (join Wi-Fi, then open the player), since one QR holds one thing
 - manual HQ address accepts "http://", a port or a path; Done retries even if unchanged
+
+**Done in v0.5.2:**
+- Trip Prep copies are saved next to the original as "Name (RTH 720p).mp4" (or "(RTH)" for same size): the
+  Transformer writes a temp file in app storage, which is then copied in with `DocumentsContract.createDocument`
+  in the original's parent folder. Needs write access to the added folder: new folders ask for read+write;
+  older ones are re-picked once from Trip Prep ("Allow"). Videos added one by one (no folder access) keep
+  their copy in app storage. Copies from 0.5.0/0.5.1 move next to their originals when Trip Prep opens.
+  Rescans skip the copies (`Library.knownIds`); Undo deletes the copy.
 
 **Next, roughly in order:**
 1. Real-trip feedback on v0.5 (own shows and Trip Prep especially).

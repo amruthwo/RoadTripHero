@@ -72,7 +72,7 @@ object Library {
      * Videos whose ids are in [skip] are not re-read.
      */
     fun scanTree(context: Context, treeUri: Uri, rootPath: String, skip: Set<String>, onProgress: (Int) -> Unit): List<LibraryItem> {
-        runCatching { context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        keepAccess(context, treeUri)
         val out = mutableListOf<LibraryItem>()
         fun walk(docId: String, path: String) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
@@ -98,6 +98,16 @@ object Library {
         walk(DocumentsContract.getTreeDocumentId(treeUri), rootPath)
         return out
     }
+
+    /** Keeps access to a picked folder across reboots: read and write (Trip Prep saves copies there) when granted. */
+    fun keepAccess(context: Context, treeUri: Uri) {
+        val cr = context.contentResolver
+        runCatching { cr.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            .onFailure { runCatching { cr.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+    }
+
+    /** Ids that mean "already in the library": each video's id and the id of the file it plays now (a Trip Prep copy). */
+    fun knownIds(items: List<LibraryItem>): Set<String> = items.flatMap { listOf(it.id, idFor(Uri.parse(it.uri))) }.toSet()
 
     fun idFor(uri: Uri): String =
         MessageDigest.getInstance("SHA-1").digest(uri.toString().toByteArray())
@@ -136,7 +146,7 @@ object FolderImport {
             val taken = roots.map { it.name }.toSet() + Hq.library.value.map { it.folder.substringBefore('/') }
             generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base ($it)" }.first { it !in taken }
         }
-        val known = Hq.library.value.map { it.id }.toSet()
+        val known = Library.knownIds(Hq.library.value)
         val items = Library.scanTree(context, treeUri, name, known, onProgress)
         if (existing == null) io.github.amruthwo.roadtriphero.Prefs.libraryRoots = roots + LibraryRoot(treeUri.toString(), name)
         Hq.addToLibrary(items)
@@ -147,7 +157,7 @@ object FolderImport {
     fun refreshAll(context: Context, onProgress: (Int) -> Unit): Int {
         var total = 0
         for (root in io.github.amruthwo.roadtriphero.Prefs.libraryRoots) {
-            val known = Hq.library.value.map { it.id }.toSet()
+            val known = Library.knownIds(Hq.library.value)
             val items = runCatching {
                 Library.scanTree(context, Uri.parse(root.treeUri), root.name, known) { onProgress(total + it) }
             }.getOrDefault(emptyList())
