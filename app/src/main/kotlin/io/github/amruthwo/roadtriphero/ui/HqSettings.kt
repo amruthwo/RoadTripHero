@@ -85,7 +85,7 @@ internal fun HqSettingsScreen(onLeaveHq: () -> Unit) {
                     Text("Regular hotspot (alternative)", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "The car Wi-Fi on the Devices tab is easiest. If you'd rather share this phone's internet, " +
-                            "turn on its regular hotspot and connect each tablet once instead.",
+                            "stop the car Wi-Fi (it stays off), turn on the regular hotspot, and connect each tablet once.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedButton(onClick = {

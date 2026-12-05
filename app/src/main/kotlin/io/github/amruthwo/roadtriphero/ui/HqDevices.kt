@@ -225,7 +225,8 @@ private fun CarWifiCard() {
             }
             when (val s = st) {
                 CarWifi.State.Off -> Text(
-                    if (CarWifi.supported) "This phone makes its own Wi-Fi network for the tablets. No internet, no hotspot plan needed."
+                    if (CarWifi.supported) "This phone makes its own Wi-Fi network for the tablets. No internet, no hotspot plan needed. " +
+                        "Starting it turns off this phone's regular hotspot."
                     else "This phone is older than Android 10, so use its regular hotspot instead (see Settings).",
                     style = MaterialTheme.typography.bodyMedium,
                 )
