@@ -105,7 +105,7 @@ object Prefs {
                 "sunny", "taco", "tiger", "toast", "tulip", "turtle", "waffle", "whale", "yellow", "zebra",
             )
             val rnd = java.security.SecureRandom()
-            val p = (1..3).map { words[rnd.nextInt(words.size)] }.joinToString("-")
+            val p = words.shuffled(rnd).take(3).joinToString("-")
             sp.edit { putString("carWifiWords", p) }
             p
         }

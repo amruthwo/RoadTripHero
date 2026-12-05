@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -76,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import io.github.amruthwo.roadtriphero.R
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -258,7 +261,13 @@ private fun WaitingScreen(title: String, subtitle: String) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-            Icon(Icons.Filled.DirectionsCar, null, tint = Color.White, modifier = Modifier.size(120.dp))
+            Box(
+                Modifier.size(width = 200.dp, height = 170.dp).clip(RoundedCornerShape(40.dp)).background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(painterResource(R.drawable.rth_logo), "Road Trip Hero", Modifier.size(width = 160.dp, height = 135.dp))
+            }
+            Spacer(Modifier.height(20.dp))
             Text(title, color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(subtitle, color = Color.White.copy(alpha = 0.9f), fontSize = 20.sp, textAlign = TextAlign.Center)

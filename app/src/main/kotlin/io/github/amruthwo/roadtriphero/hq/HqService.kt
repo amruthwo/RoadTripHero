@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -96,8 +97,13 @@ class HqService : Service() {
         }
         // Keep Android's media controls and our notification in step with HQ.
         scope.launch {
-            combine(Hq.state, Hq.catalog, Hq.devices, CarWifi.state) { _, _, _, _ -> Unit }.collect {
-                remotePlayer.refresh()
+            combine(Hq.state, Hq.catalog) { _, _ -> Unit }.collect { remotePlayer.refresh() }
+        }
+        scope.launch {
+            // Only re-post the notification when something shown in it changes (not on every tablet status report).
+            combine(Hq.state, Hq.devices, CarWifi.state) { s, d, w ->
+                listOf(s.media?.title, s.playing, d.values.count { it.online }, w is CarWifi.State.On)
+            }.distinctUntilChanged().collect {
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
             }
         }

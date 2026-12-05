@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +45,8 @@ class MainActivity : ComponentActivity() {
                     switchMode(m)
                 }) }
                 DeviceMode.HQ -> {
-                    startHq()
+                    // Runs every time HQ mode is (re)entered, so stopping and re-choosing HQ restarts the servers.
+                    LaunchedEffect(Unit) { startHq() }
                     RthTheme { HqRoot(onLeaveHq = { switchMode(null) }) }
                 }
                 DeviceMode.TABLET -> RthTheme(forceDark = true) {
@@ -54,12 +56,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private var hqStarted = false
+    private var askedHqPermissions = false
 
     private fun startHq() {
-        if (hqStarted) return
-        hqStarted = true
         HqService.start(this)
+        if (askedHqPermissions) return
+        askedHqPermissions = true
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             if (CarWifi.supported) add(CarWifi.requiredPermission())
