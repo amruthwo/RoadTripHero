@@ -9,6 +9,13 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import io.github.amruthwo.roadtriphero.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,28 +97,37 @@ fun BatteryReminder(text: String) {
     }
 }
 
-data class TourPage(val emoji: String, val title: String, val text: String, val battery: Boolean = false)
+/** One tour card: a screenshot ([image], cropped and highlighted) when there is one, else a big [emoji]. */
+data class TourPage(val emoji: String, val title: String, val text: String, val image: Int? = null, val battery: Boolean = false)
 
 val hqTour = listOf(
     TourPage("👋", "Welcome to Road Trip Hero",
         "This phone is HQ. It holds the videos and plays them in sync on every tablet in the car, with no internet needed. " +
-            "Here's a quick look around."),
+            "Here's a quick look around.", R.drawable.tour_hq_welcome),
     TourPage("📚", "Library",
         "Add a folder of videos (its subfolders stay as folders) or single videos. Search finds anything. " +
-            "Trip Prep makes copies that play on every tablet and iPad."),
+            "Trip Prep makes copies that play on every tablet and iPad.", R.drawable.tour_hq_library),
     TourPage("📶", "Devices",
         "Start the car Wi-Fi and scan its QR code on each tablet. Give each screen a role: Navigator picks and controls " +
             "videos, Passenger can play and pause, Car Seat is locked. A tablet can watch its own show or stick to certain " +
-            "folders. iPads just open a web page: there's a QR code for that too."),
+            "folders. iPads just open a web page: there's a QR code for that too.", R.drawable.tour_hq_devices),
     TourPage("🎬", "Remote",
-        "Play, pause and skip for everyone, and line up what's next. Rest stop pauses everything and saves your spot, " +
-            "Message pops a note on every screen, and Quiet time dims them. Set a destination for \"Are we there yet?\"."),
+        "Play, pause and skip for everyone, set the volume on every screen, and line up what's next. " +
+            "Turn on \"Play audio on this phone\" to hear it through the car stereo.", R.drawable.tour_hq_remote),
+    TourPage("🛣️", "On the road",
+        "Three buttons on the Remote tab. Message pops a note like \"Snack time!\" on every screen. Rest stop pauses " +
+            "everything, saves your spot and picks up where you left off. Quiet time pauses and darkens every screen, " +
+            "now, after this video, or on a timer.", R.drawable.tour_hq_road),
+    TourPage("🏁", "Are we there yet?",
+        "Set a destination on the Remote tab (search, or share a place from your maps app). The tablets get a flag " +
+            "button that shows how much longer, with a little car on the road, so you don't have to answer.",
+        R.drawable.tour_hq_eta),
     TourPage("🎮", "Games",
         "Car Bingo, trivia, License Plate Hunt, coloring and more. Kids join from their tablets; the shows pause and " +
-            "carry on afterwards. Switch on \"I'm playing too\" to join in."),
+            "carry on afterwards. Switch on \"I'm playing too\" to join in.", R.drawable.tour_hq_games),
     TourPage("⚙️", "Settings",
         "Timing for the car stereo, updates for every tablet straight from this phone, a new name for HQ, and this tour " +
-            "again whenever you want it."),
+            "again whenever you want it.", R.drawable.tour_hq_settings),
     TourPage("🔋", "Keep HQ running",
         "Android may put apps to sleep to save battery, which would stop the videos mid-trip. " +
             "Let Road Trip Hero run in the background.", battery = true),
@@ -119,13 +135,15 @@ val hqTour = listOf(
 
 val tabletTour = listOf(
     TourPage("📺", "This tablet is a screen",
-        "The HQ phone picks what plays. On the car Wi-Fi this tablet finds HQ by itself and plays in sync with the others."),
+        "The HQ phone picks what plays. On the car Wi-Fi this tablet finds HQ by itself and plays in sync with the others. " +
+            "Tap the screen for the controls.", R.drawable.tour_tab_screen),
     TourPage("👆", "What it can do",
         "HQ gives it a role. Navigator browses, searches and controls the show. Passenger can play and pause. " +
-            "Car Seat ignores touches: hold the lock in the corner, then slide, to unlock. Games pop up when someone starts one."),
+            "Car Seat ignores touches: hold the lock in the corner, then slide, to unlock. Games pop up when someone starts one.",
+        R.drawable.tour_tab_roles),
     TourPage("⚙️", "For grown-ups",
         "The small gear in the corner has HQ's address (if it can't find HQ), updates, and this tour. " +
-            "With Bluetooth headphones, a headphones button lets you fix the sound timing."),
+            "With Bluetooth headphones, a headphones button lets you fix the sound timing.", R.drawable.tour_tab_settings),
     TourPage("🔋", "Keep it running",
         "Android may put apps to sleep to save battery, which would stop the video. " +
             "Let Road Trip Hero run in the background.", battery = true),
@@ -145,19 +163,43 @@ fun Tour(pages: List<TourPage>, onDone: () -> Unit) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { i ->
                 val p = pages[i]
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(
-                        Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Text(p.emoji, fontSize = 72.sp)
-                        Text(p.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-                        Text(p.text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                val words: @Composable (Alignment.Horizontal, TextAlign) -> Unit = { align, textAlign ->
+                    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (p.image == null) Text(p.emoji, fontSize = 72.sp)
+                        Text(if (p.image != null) "${p.emoji}  ${p.title}" else p.title,
+                            style = MaterialTheme.typography.headlineSmall, textAlign = textAlign)
+                        Text(p.text, style = MaterialTheme.typography.bodyLarge, textAlign = textAlign)
                         if (p.battery) {
                             if (batteryOff) Text("✓ All set: it won't be put to sleep.", style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary)
                             else FilledTonalButton({ BatteryOptimization.ask(context) }) { Text("Allow running in the background") }
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    val wide = maxWidth > maxHeight && maxWidth >= 600.dp
+                    val imageMax = maxHeight * 0.55f
+                    when {
+                        // Landscape tablets: picture on the left, words on the right.
+                        p.image != null && wide -> Row(
+                            Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(32.dp),
+                        ) {
+                            Image(painterResource(p.image), null, Modifier.weight(1.3f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                            Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { words(Alignment.Start, TextAlign.Start) }
+                        }
+                        p.image != null -> Column(
+                            Modifier.fillMaxSize().widthIn(max = 560.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+                        ) {
+                            Image(painterResource(p.image), null, Modifier.fillMaxWidth().heightIn(max = imageMax),
+                                contentScale = ContentScale.Fit)
+                            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                words(Alignment.CenterHorizontally, TextAlign.Center)
+                            }
+                        }
+                        else -> Box(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+                            words(Alignment.CenterHorizontally, TextAlign.Center)
                         }
                     }
                 }

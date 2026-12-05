@@ -32,7 +32,12 @@ tablets and iPhones.
 - **Messages to the back seat:** "Snack time! 🍎", "Look out the window! 👀" or your own words, on every screen.
 - **Quiet time:** now, after this video, or on a timer. Every screen pauses and goes dark.
 
-<p align="center"><img src="docs/screenshots/rest-stop.png" width="400" alt="Rest stop"></p>
+<p align="center">
+  <img src="docs/screenshots/tablet-eta.png" width="400" alt="Are we there yet? on a tablet">
+  <img src="docs/screenshots/tablet-message.png" width="400" alt="A message from HQ on a tablet">
+  <img src="docs/screenshots/tablet-reststop.png" width="400" alt="Rest stop on a tablet">
+  <img src="docs/screenshots/tablet-quiet.png" width="400" alt="Quiet time on a tablet">
+</p>
 
 **Games** (everyone opts in each round; the parent can play too)
 - 🚗 **Car Bingo**: spot things out the window.
@@ -59,6 +64,19 @@ tablets and iPhones.
 - **Sound per device:** speaker, headphones only (wired or Bluetooth), or muted. HQ can also play the sound through the car stereo. Bluetooth headphones get their own timing nudge.
 - **A quick tour** the first time you open the app (replay it from Settings), plus a reminder to stop Android's battery saver from putting the app to sleep mid-trip.
 - **Built-in updater:** from GitHub releases, or straight from the HQ phone with no internet.
+
+**On the HQ phone**
+
+<p align="center">
+  <img src="docs/screenshots/hq-remote.png" width="260" alt="Remote: playback for every screen, car tools">
+  <img src="docs/screenshots/hq-library.png" width="260" alt="Library with search and Trip Prep">
+  <img src="docs/screenshots/hq-devices.png" width="260" alt="Devices: roles, sound and allowed videos per tablet">
+</p>
+<p align="center">
+  <img src="docs/screenshots/hq-trip-prep.png" width="260" alt="Trip Prep">
+  <img src="docs/screenshots/hq-games.png" width="260" alt="Games, with the parent playing too">
+  <img src="docs/screenshots/hq-settings.png" width="260" alt="Settings">
+</p>
 
 See [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
