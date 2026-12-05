@@ -26,6 +26,8 @@ const ICON = {
   add: 'M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z',
   back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
   folder: 'M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
+  flag: 'M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z',
+  car: 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z',
   lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24"><path d="${ICON[name]}"/></svg>`;
@@ -37,10 +39,10 @@ function fmt(ms) {
 
 // ------------------------------------------------------------------ roles (mirror core/Role.kt)
 const ROLES = {
-  HQ: { playPause: true, seek: true, browse: true, locked: false },
-  NAVIGATOR: { playPause: true, seek: true, browse: true, locked: false },
-  PASSENGER: { playPause: true, seek: false, browse: false, locked: false },
-  CAR_SEAT: { playPause: false, seek: false, browse: false, locked: true },
+  HQ: { playPause: true, seek: true, browse: true, locked: false, eta: true },
+  NAVIGATOR: { playPause: true, seek: true, browse: true, locked: false, eta: true },
+  PASSENGER: { playPause: true, seek: false, browse: false, locked: false, eta: true },
+  CAR_SEAT: { playPause: false, seek: false, browse: false, locked: true, eta: false },
 };
 
 // ------------------------------------------------------------------ clock sync (mirror core/ClockSync.kt)
@@ -134,6 +136,7 @@ let ws = null, connected = false, started = false;
 let state = null, lastEpoch = -1, config = { name: '', role: 'PASSENGER', audioMode: 'HEADPHONES_ONLY', audioOffsetMs: 0, showSyncStats: false };
 let catalog = { library: [], playlist: [], currentIndex: -1, bookmarks: [] };
 let unsupported = null;
+let trip = { active: false }, tripAt = 0, tripTimer = null;
 let errSamples = [], loadStuckSince = 0, priming = false, lastPrime = 0, lastErrorRetry = 0;
 let loadedPath = null, scheduledAnchor = null, startTimer = null, errEma = null, syncErr = 0, learnAt = null;
 let startLatencyMs = Number(localStorage.rthStartLatency || 120);
@@ -174,6 +177,7 @@ function connect() {
       case 'welcome': connected = true; applyConfig(m.config); render(); break;
       case 'config': applyConfig(m.config); render(); break;
       case 'catalog': dlog(`catalog ${ev.data.length} bytes`); catalog = m; renderBrowse(); render(); break;
+      case 'trip': trip = m; tripAt = performance.now(); if (!m.active) hideTrip(); render(); break;
       case 'state': dlog(`state epoch=${m.epoch} playing=${m.playing} media=${m.media ? m.media.title.slice(0, 30) : '-'}`); if (m.epoch > lastEpoch) { lastEpoch = m.epoch; setState(m); render(); } break;
     }
   };
@@ -409,6 +413,7 @@ function render() {
 
   const eff = r.locked ? ROLES.PASSENGER : r;
   $('#title').textContent = state.media.title;
+  $('#trip-btn').classList.toggle('hidden', !(trip.active && r.eta));
   $('#bookmark-btn').classList.toggle('hidden', !eff.browse);
   $('#browse-btn').classList.toggle('hidden', !eff.browse);
   const big = Math.max(80, Math.min(140, innerHeight * 0.3)), small = Math.round(big * 0.7);
@@ -440,7 +445,7 @@ document.addEventListener('click', (e) => {
     showControls();
     return;
   }
-  if (e.target.closest('#browse, #lock, .top-right, #seek-row')) return;
+  if (e.target.closest('#browse, #lock, .top-right, #seek-row, #trip')) return;
   if (controlsVisible) { controlsVisible = false; render(); } else showControls();
 });
 
@@ -471,6 +476,46 @@ setInterval(() => {
   $('#pos').textContent = fmt(video.currentTime * 1000);
   $('#dur').textContent = fmt(d);
 }, 250);
+
+$('#trip-btn').innerHTML = svg('flag');
+$('#flag').innerHTML = svg('flag');
+$('#car').innerHTML = svg('car');
+$('#trip-btn').addEventListener('click', (e) => { e.stopPropagation(); controlsVisible = false; render(); showTrip(); });
+$('#trip').addEventListener('click', (e) => { e.stopPropagation(); hideTrip(); });
+
+function tripDistance(m, miles) {
+  const v = miles ? m / 1609.344 : m / 1000;
+  if (v < 0.2) return 'almost there';
+  return (v < 10 ? v.toFixed(1) : Math.round(v)) + (miles ? ' miles' : ' km');
+}
+function tripDuration(sec) {
+  const m = Math.ceil(sec / 60);
+  if (m <= 1) return 'about a minute';
+  if (m < 60) return `about ${m} minutes`;
+  const h = Math.floor(m / 60), r = Math.floor((m % 60) / 5) * 5;
+  const hs = h === 1 ? '1 hour' : `${h} hours`;
+  return r === 0 ? `about ${hs}` : `about ${hs} ${r} min`;
+}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function showTrip() {
+  const t = trip;
+  const secs = Math.max(0, t.remainingSeconds - Math.floor((performance.now() - tripAt) / 1000));
+  const almost = t.remainingMeters < 400 || secs < 120;
+  const arrive = new Date(Date.now() + secs * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('#trip-big').textContent = t.waitingForGps ? 'HQ is finding where we are…' : almost ? 'Almost there!' : `Not yet! ${cap(tripDuration(secs))}`;
+  $('#trip-sub').textContent = t.waitingForGps ? '' : `${cap(tripDistance(t.remainingMeters, t.useMiles))} to ${t.destination}` + (almost ? '' : ` · arriving around ${arrive}`);
+  $('#road').classList.toggle('hidden', !!t.waitingForGps);
+  const car = $('#car');
+  car.style.left = '0px';
+  $('#trip').classList.remove('hidden');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const w = $('#road').clientWidth - 56 - 22;
+    car.style.left = `${Math.max(0, w * Math.min(1, Math.max(0, t.progress)))}px`;
+  }));
+  clearTimeout(tripTimer);
+  tripTimer = setTimeout(hideTrip, 10000);
+}
+function hideTrip() { clearTimeout(tripTimer); $('#trip').classList.add('hidden'); }
 
 $('#bookmark-btn').innerHTML = svg('bookmark');
 $('#browse-btn').innerHTML = svg('list');

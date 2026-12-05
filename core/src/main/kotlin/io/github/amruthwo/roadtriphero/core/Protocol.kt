@@ -170,6 +170,25 @@ data class Status(
 ) : Msg
 
 /** HQ -> tablet: settings changed. */
+/**
+ * "Are we there yet?": what tablets may show. HQ keeps its own location to itself; only the
+ * remaining distance and time go out. [active] is false when no destination is set.
+ */
+@Serializable @SerialName("trip")
+data class TripInfo(
+    val active: Boolean = false,
+    val destination: String = "",
+    val remainingMeters: Double = 0.0,
+    val remainingSeconds: Long = 0,
+    /** 0..1 along the route, for the little car on the road. */
+    val progress: Float = 0f,
+    /** True when there's no route (no internet): a straight-line estimate. */
+    val estimated: Boolean = false,
+    /** True until HQ has a GPS fix. */
+    val waitingForGps: Boolean = false,
+    val useMiles: Boolean = false,
+) : Msg
+
 /** A debug line from a client, written to HQ's log (the browser player has no logcat of its own). */
 @Serializable @SerialName("log")
 data class ClientLog(val text: String) : Msg

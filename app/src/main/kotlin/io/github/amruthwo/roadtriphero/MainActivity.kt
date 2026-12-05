@@ -2,7 +2,9 @@
 package io.github.amruthwo.roadtriphero
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
+import android.widget.Toast
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +19,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import io.github.amruthwo.roadtriphero.hq.CarWifi
 import io.github.amruthwo.roadtriphero.hq.HqService
+import io.github.amruthwo.roadtriphero.hq.Trip
 import io.github.amruthwo.roadtriphero.ui.HqRoot
 import io.github.amruthwo.roadtriphero.ui.RthTheme
 import io.github.amruthwo.roadtriphero.ui.SetupScreen
@@ -32,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleShare(intent)
         setContent {
             var mode by remember { mutableStateOf(Prefs.deviceMode) }
             val switchMode: (DeviceMode?) -> Unit = { m ->
@@ -54,6 +58,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    /** A place shared from a map app (text, or a geo: link) becomes HQ's trip destination, after a confirm. */
+    private fun handleShare(intent: Intent?) {
+        val text = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT))
+                .joinToString("\n").ifBlank { null }
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        } ?: return
+        if (Prefs.deviceMode != DeviceMode.HQ) {
+            Toast.makeText(this, "Open Road Trip Hero on the HQ phone to set a destination.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Trip.handleShared(text)
     }
 
     private var askedHqPermissions = false

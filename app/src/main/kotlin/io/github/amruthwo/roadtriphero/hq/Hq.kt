@@ -420,6 +420,8 @@ object Hq {
         Prefs.knownDevices = _devices.value.mapValues { it.value.config }
     }
 
+    fun sendToAll(msg: Msg) = broadcast(msg)
+
     private fun broadcast(msg: Msg) {
         for (s in sessions.values) s.send(msg)
     }

@@ -22,6 +22,7 @@ import io.github.amruthwo.roadtriphero.core.Ping
 import io.github.amruthwo.roadtriphero.core.Pong
 import io.github.amruthwo.roadtriphero.core.Ports
 import io.github.amruthwo.roadtriphero.core.Status
+import io.github.amruthwo.roadtriphero.core.TripInfo
 import io.github.amruthwo.roadtriphero.core.Welcome
 import io.github.amruthwo.roadtriphero.core.Wire
 import io.github.amruthwo.roadtriphero.util.Net
@@ -68,6 +69,16 @@ object Tablet {
 
     private val _catalog = MutableStateFlow(Catalog())
     val catalog: StateFlow<Catalog> = _catalog
+
+    private val _trip = MutableStateFlow(TripInfo())
+
+    /** "Are we there yet?" as HQ last reported it, and when (elapsedRealtime) it arrived. */
+
+    val trip: StateFlow<TripInfo> = _trip
+
+    @Volatile var tripReceivedAt = 0L
+
+        private set
 
     private val _welcome = MutableStateFlow<Welcome?>(null)
     val welcome: StateFlow<Welcome?> = _welcome
@@ -233,6 +244,7 @@ object Tablet {
                         _state.value = msg
                     }
                     is Catalog -> _catalog.value = msg
+                    is TripInfo -> { tripReceivedAt = SystemClock.elapsedRealtime(); _trip.value = msg }
                     is Welcome -> {
                         _welcome.value = msg
                         msg.carWifi?.let { CarWifiJoin.remember(context, it) }

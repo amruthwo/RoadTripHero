@@ -63,3 +63,18 @@ button:disabled { opacity:.35; }
 .pill svg { width:24px; height:24px; fill:var(--ink); }
 .empty { font-size:20px; opacity:.8; padding:24px; }
 #stats { position:fixed; left:8px; bottom:8px; background:rgba(0,0,0,.6); padding:6px; font: 12px ui-monospace, monospace; white-space:pre; pointer-events:none; }
+
+#trip { position:fixed; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; padding:24px; }
+.trip-card { width:100%; max-width:720px; border-radius:36px; padding:24px 28px; background:linear-gradient(135deg, var(--teal), var(--purple)); text-align:center; display:flex; flex-direction:column; gap:10px; }
+.trip-q { font-size:20px; font-weight:600; opacity:.85; }
+.trip-big { font-size:38px; font-weight:800; }
+.trip-sub { font-size:20px; }
+.trip-hint { font-size:14px; opacity:.6; }
+.road { position:relative; height:84px; margin-top:8px; }
+.road-line { position:absolute; left:0; right:0; top:29px; height:26px; border-radius:13px; background:var(--ink); }
+.road-line::after { content:""; position:absolute; left:13px; right:13px; top:11px; height:4px;
+  background:repeating-linear-gradient(90deg, var(--yellow) 0 18px, transparent 18px 30px); }
+.flag { position:absolute; right:0; top:0; width:44px; height:44px; }
+.flag svg { width:44px; height:44px; fill:var(--yellow); }
+.car { position:absolute; left:0; top:14px; width:56px; height:56px; border-radius:50%; background:var(--red); display:flex; align-items:center; justify-content:center; transition:left 1.6s ease-out; }
+.car svg { width:36px; height:36px; fill:#fff; }

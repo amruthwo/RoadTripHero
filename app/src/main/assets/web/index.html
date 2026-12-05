@@ -33,6 +33,7 @@
 <div id="controls" class="overlay hidden">
   <div class="top-left" id="title"></div>
   <div class="top-right">
+    <button id="trip-btn" class="round yellow hidden" aria-label="Are we there yet?"></button>
     <button id="bookmark-btn" class="round purple hidden" aria-label="Bookmark this spot"></button>
     <button id="browse-btn" class="round teal hidden" aria-label="Videos"></button>
   </div>
@@ -61,6 +62,16 @@
     <button id="browse-close" class="round white" aria-label="Close"></button>
   </div>
   <div id="browse-body"></div>
+</div>
+
+<div id="trip" class="hidden">
+  <div class="trip-card">
+    <div class="trip-q">Are we there yet?</div>
+    <div class="trip-big" id="trip-big"></div>
+    <div class="trip-sub" id="trip-sub"></div>
+    <div class="road" id="road"><div class="road-line"></div><div class="flag" id="flag"></div><div class="car" id="car"></div></div>
+    <div class="trip-hint">Tap to close</div>
+  </div>
 </div>
 
 <div id="stats" class="hidden"></div>

@@ -2,6 +2,7 @@
 package io.github.amruthwo.roadtriphero.ui
 
 import android.app.Activity
+import android.os.SystemClock
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
@@ -38,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Lock
@@ -168,6 +170,12 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
     var carSeatUnlocked by remember { mutableStateOf(false) }
     LaunchedEffect(role) { carSeatUnlocked = false }
     val locked = role.touchLocked && !carSeatUnlocked
+    val trip by Tablet.trip.collectAsState()
+    var tripShownAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(tripShownAt) {
+        if (tripShownAt > 0) { delay(10_000); tripShownAt = 0 }
+    }
+    LaunchedEffect(trip.active) { if (!trip.active) tripShownAt = 0 }
 
     // Back closes the browser; it never leaves the player (settings has the exit).
     BackHandler(enabled = true) { showBrowse = false }
@@ -207,8 +215,11 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
                 onBrowse = { showBrowse = true },
                 onIdle = { if (role.touchLocked) carSeatUnlocked = false },
                 alwaysVisible = !connected || state.media == null,
+                // Car Seat never gets it, even when unlocked (role stays CAR_SEAT for this check).
+                onAreWeThereYet = if (trip.active && connected && role.seesEta) ({ tripShownAt = SystemClock.elapsedRealtime() }) else null,
             )
         }
+        if (tripShownAt > 0 && trip.active) TripOverlay(trip, Tablet.tripReceivedAt, onDismiss = { tripShownAt = 0 })
 
         if (config.showSyncStats) SyncStats(player)
         if (showBrowse && connected) BrowsePanel(onClose = { showBrowse = false })
@@ -298,6 +309,7 @@ private fun KidControls(
     onBrowse: () -> Unit,
     onIdle: () -> Unit,
     alwaysVisible: Boolean,
+    onAreWeThereYet: (() -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -321,6 +333,9 @@ private fun KidControls(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    onAreWeThereYet?.let { show ->
+                        KidButton(Icons.Filled.Flag, "Are we there yet?", Kid.Yellow, 56.dp) { visible = false; show() }
+                    }
                     if (role.canBrowse && hasMedia) {
                         KidButton(Icons.Filled.BookmarkAdd, "Bookmark this spot", Kid.Purple, 56.dp) {
                             touch(); Tablet.send(Command(CommandAction.BOOKMARK_ADD))

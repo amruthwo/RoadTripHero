@@ -50,6 +50,24 @@ object Prefs {
         get() = sp.getFloat("startLatencyMs", 120f)
         set(v) = sp.edit { putFloat("startLatencyMs", v) }
 
+    // --- HQ: "Are we there yet?" ---
+    var tripDestination: io.github.amruthwo.roadtriphero.hq.Trip.Place?
+        get() = sp.getString("tripDestination", null)?.let {
+            runCatching { Wire.json.decodeFromString(io.github.amruthwo.roadtriphero.hq.Trip.Place.serializer(), it) }.getOrNull()
+        }
+        set(v) = sp.edit { putString("tripDestination", v?.let { Wire.json.encodeToString(io.github.amruthwo.roadtriphero.hq.Trip.Place.serializer(), it) }) }
+
+    var tripRoute: io.github.amruthwo.roadtriphero.hq.Trip.SavedRoute?
+        get() = sp.getString("tripRoute", null)?.let {
+            runCatching { Wire.json.decodeFromString(io.github.amruthwo.roadtriphero.hq.Trip.SavedRoute.serializer(), it) }.getOrNull()
+        }
+        set(v) = sp.edit { putString("tripRoute", v?.let { Wire.json.encodeToString(io.github.amruthwo.roadtriphero.hq.Trip.SavedRoute.serializer(), it) }) }
+
+    /** Straight-line distance when the trip began, for the progress bar when there's no route. */
+    var tripStartMeters: Float
+        get() = sp.getFloat("tripStartMeters", 0f)
+        set(v) = sp.edit { putFloat("tripStartMeters", v) }
+
     // --- HQ ---
     private val devicesSer = MapSerializer(String.serializer(), DeviceConfig.serializer())
     private val librarySer = ListSerializer(LibraryItem.serializer())

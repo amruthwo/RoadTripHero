@@ -243,6 +243,8 @@ private fun RemoteScreen(onOpenLibrary: () -> Unit) {
             }
         }
 
+        item { TripCard() }
+
         item {
             SectionHeader("Up next") {
                 if (catalog.playlist.size > catalog.currentIndex + 1) TextButton(onClick = Hq::clearUpNext) { Text("Clear") }

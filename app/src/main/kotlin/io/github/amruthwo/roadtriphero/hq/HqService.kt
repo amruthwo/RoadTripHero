@@ -14,6 +14,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
@@ -69,10 +70,8 @@ class HqService : Service() {
             .setSessionActivity(openAppIntent())
             .build()
 
-        ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, buildNotification(),
-            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
-        )
+        Trip.load()
+        goForeground(withLocation = false)
 
         media = MediaServer(applicationContext)
         control.start()
@@ -95,6 +94,8 @@ class HqService : Service() {
                 delay(250)
             }
         }
+        // "Are we there yet?": GPS only while a trip is set (and the user allowed location).
+        scope.launch { Trip.destination.collect { updateLocationTracking() } }
         // Keep Android's media controls and our notification in step with HQ.
         scope.launch {
             combine(Hq.state, Hq.catalog) { _, _ -> Unit }.collect { remotePlayer.refresh() }
@@ -126,7 +127,45 @@ class HqService : Service() {
         }
     }
 
+    private var tracking = false
+    private val locationListener = android.location.LocationListener { loc -> Trip.onLocation(loc.latitude, loc.longitude) }
+
+    private fun goForeground(withLocation: Boolean) {
+        var type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+        if (withLocation && Build.VERSION.SDK_INT >= 29) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
+        } catch (e: Exception) {
+            // Android refuses location type unless the app is visible when it's added; carry on without it.
+            Log.i("RTH-HQ", "foreground with location refused: $e")
+            if (withLocation) ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(),
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+        }
+    }
+
+    /** Starts or stops GPS to match whether a trip is set. Safe to call any time (e.g. after permission is granted). */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun updateLocationTracking() {
+        val want = Trip.destination.value != null && hasLocationPermission(this)
+        if (want == tracking) return
+        val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        if (want) {
+            goForeground(withLocation = true)
+            for (provider in listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)) {
+                if (!runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)) continue
+                lm.getLastKnownLocation(provider)?.let { Trip.onLocation(it.latitude, it.longitude) }
+                lm.requestLocationUpdates(provider, 5_000L, 25f, locationListener, mainLooper)
+            }
+            tracking = true
+        } else {
+            lm.removeUpdates(locationListener)
+            goForeground(withLocation = false)
+            tracking = false
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_LOCATION) updateLocationTracking()
         when (intent?.action) {
             ACTION_TOGGLE -> Hq.togglePlay()
             ACTION_NEXT -> Hq.next()
@@ -197,6 +236,7 @@ class HqService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(locationListener) }
         scope.cancel()
         session.release()
         remotePlayer.release()
@@ -213,6 +253,16 @@ class HqService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1
+        private const val ACTION_LOCATION = "rth.location"
+
+        fun hasLocationPermission(context: Context) =
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        /** Call after the user grants location, so a running HQ starts tracking. */
+        fun locationPermissionChanged(context: Context) {
+            context.startService(Intent(context, HqService::class.java).setAction(ACTION_LOCATION))
+        }
         private const val ACTION_TOGGLE = "rth.toggle"
         private const val ACTION_NEXT = "rth.next"
         private const val ACTION_PREVIOUS = "rth.previous"

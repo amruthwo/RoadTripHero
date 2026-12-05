@@ -201,6 +201,7 @@ class ClientSession(private val transport: Transport) {
                             carWifi = CarWifi.activeCredentials().takeIf { msg.platform == "android" }))
                         send(Hq.catalog.value)
                         send(Hq.state.value)
+                        send(Trip.info.value)
                     }
                     is Status -> deviceId?.let { Hq.onStatus(it, msg) }
                     is Command -> deviceId?.let { Hq.onCommand(it, msg) }

@@ -198,3 +198,43 @@ class FoldersTest {
         assertEquals("Shows", Folders.parent("Shows/Bluey"))
     }
 }
+
+class GeoTest {
+    @Test
+    fun `decodes the reference polyline`() {
+        // Example from Google's polyline algorithm docs.
+        val pts = Geo.decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        assertEquals(3, pts.size)
+        assertEquals(38.5, pts[0].lat, 1e-5); assertEquals(-120.2, pts[0].lon, 1e-5)
+        assertEquals(43.252, pts[2].lat, 1e-5); assertEquals(-126.453, pts[2].lon, 1e-5)
+    }
+
+    @Test
+    fun `distance between two cities is about right`() {
+        // Seattle to Portland is roughly 234 km in a straight line.
+        val d = Geo.distanceMeters(LatLng(47.6062, -122.3321), LatLng(45.5152, -122.6784))
+        assertTrue(d in 230_000.0..238_000.0, "got $d")
+    }
+
+    @Test
+    fun `locates a position along a route and splits what is left`() {
+        // A straight road east along the equator, ~111 km, taking an hour.
+        val route = Route(listOf(LatLng(0.0, 0.0), LatLng(0.0, 0.5), LatLng(0.0, 1.0)), totalMeters = 111_195.0, totalSeconds = 3600.0)
+        val fix = route.locate(LatLng(0.001, 0.25)) // a quarter of the way, ~110 m north of the road
+        assertTrue(abs(fix.offRouteMeters - 110) < 5, "off ${fix.offRouteMeters}")
+        assertEquals(0.25f, route.progress(fix), 0.01f)
+        val (m, s) = route.remaining(fix)
+        assertEquals(83_396.0, m, 500.0)
+        assertEquals(2700.0, s.toDouble(), 30.0)
+    }
+
+    @Test
+    fun `friendly text`() {
+        assertEquals("about 25 minutes", TripText.duration(24 * 60 + 10))
+        assertEquals("about 1 hour 15 min", TripText.duration(77 * 60))
+        assertEquals("about 2 hours", TripText.duration(120 * 60))
+        assertEquals("42 miles", TripText.distance(42 * 1609.344, miles = true))
+        assertEquals("3.5 km", TripText.distance(3500.0, miles = false))
+        assertEquals("almost there", TripText.distance(100.0, miles = true))
+    }
+}

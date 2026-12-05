@@ -50,14 +50,17 @@ on port 47631, which also serves `/apk` for updates.
 - updater
 - CI
 
+**Done since (v0.2–0.3):**
+- car Wi-Fi (Wi-Fi Direct) with QR code, three-word password
+- Up next queue, bookmarks, folder library, Navigator browsing
+- browser player for iPads/iPhones (WebSocket + same sync method)
+- "Are we there yet?": destination by search (Nominatim) or share from a map app; one OSRM route request,
+  then GPS progress on HQ; straight-line × 1.25 fallback; 10-second overlay on tablets (not Car Seat)
+
 **Next, roughly in order:**
-1. **Field-test sync** on the test devices (see below). Tune thresholds.
-2. **Pairing:** HQ shows a Wi-Fi QR code that tablets scan, and tablets show a pairing QR code that HQ scans. Automatic hotspot via `LocalOnlyHotspot` as an option.
-3. **Trip Prep:** background transcode to 480p/720p H.264 with Media3 Transformer, for tablets that can't decode HEVC or 1080p.
-4. **Bookmarks and a real queue** (separate from the library order). Library browsing for Navigators.
-5. **"Are we there yet?":** set the destination on HQ (share intent from map apps, or a Nominatim search). One route request to OSRM/GraphHopper when the destination is set, then GPS progress along it. Falls back to straight-line distance × 1.25. Shown on tablets as a 10-second overlay with the family's car driving along a road.
-6. **Games** you can play while seeing each other's screens: Car Bingo, License Plate Hunt, Tap Race, buzzer trivia, Memory Match, Dots & Boxes, Co-op Coloring.
-7. **Stretch:** a different video per tablet (Navigators). Bandwidth is fine at 480p, about 1.5 Mbps each.
+1. **Games** you can play while seeing each other's screens: Car Bingo, License Plate Hunt, Tap Race, buzzer trivia, Memory Match, Dots & Boxes, Co-op Coloring.
+2. **Trip Prep:** convert/compress videos on HQ (Media3 Transformer): MKV→MP4 for iPads, 480p/720p for weak tablets.
+3. **Stretch:** a different video per tablet (Navigators). Bandwidth is fine at 480p, about 1.5 Mbps each.
 
 ## Screen sizes to support
 
