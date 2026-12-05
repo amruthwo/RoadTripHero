@@ -14,16 +14,25 @@ tablets and iPhones.
 **Watching**
 - **Synced playback** on cheap tablets: clock sync plus small speed corrections keep screens within a few frames of each other, so you can play out loud.
 - **iPads and iPhones too**, in Safari: scan a QR code on HQ. Save it to the Home Screen for an app icon. Nothing to install.
-- **Up next queue, bookmarks and a folder library**, run from HQ or from a Navigator tablet.
+- **Big, kid-sized controls:** play, pause, back 10 seconds, forward 30, previous and next.
+- **Up next queue, bookmarks and a folder library**, run from HQ or from a Navigator tablet, with **search** that finds any video by title or folder.
 - **Its own show:** any tablet can watch something different from everyone else.
 - **Allowed videos per tablet:** limit the little one's screen to a "Little ones" folder. Anything else shows "Something else is on".
-- **Trip Prep:** converts videos on the phone so they play everywhere (MKV → MP4 for iPads) and shrinks big ones to 720p or 480p for older tablets. The original files are kept.
+- **Trip Prep:** converts videos on the phone, using its video hardware, so they play everywhere (MKV → MP4 for iPads), and shrinks big ones to 720p or 480p for older tablets. Copies are saved next to the originals as `Movie (RTH 720p).mp4`, and the originals are never changed.
+
+<p align="center">
+  <img src="docs/screenshots/playback.png" width="400" alt="Playback controls on a tablet">
+  <img src="docs/screenshots/up-next.png" width="400" alt="Up next queue">
+  <img src="docs/screenshots/search.png" width="400" alt="Searching the library">
+</p>
 
 **On the road**
 - **"Are we there yet?"** Set a destination on HQ (search, or share from a map app). Tablets get a button that shows time and distance left, with a little car on a road. Uses OpenStreetMap.
 - **Rest stop button:** pauses every screen, bookmarks the spot, and shows "Rest stop!" until you're back on the road.
 - **Messages to the back seat:** "Snack time! 🍎", "Look out the window! 👀" or your own words, on every screen.
 - **Quiet time:** now, after this video, or on a timer. Every screen pauses and goes dark.
+
+<p align="center"><img src="docs/screenshots/rest-stop.png" width="400" alt="Rest stop"></p>
 
 **Games** (everyone opts in each round; the parent can play too)
 - 🚗 **Car Bingo**: spot things out the window.
@@ -35,21 +44,21 @@ tablets and iPhones.
 - 🎨 **Co-op Coloring**: everyone colors the same picture at once.
 - **Trip champs**: a running tally of wins for the whole trip.
 
+<p align="center">
+  <img src="docs/screenshots/games.png" width="400" alt="Picking a game">
+  <img src="docs/screenshots/license-plates.png" width="400" alt="License Plate Hunt">
+  <img src="docs/screenshots/coloring.png" width="400" alt="Co-op Coloring">
+</p>
+
 **Set-up**
 - **Access levels** for each tablet, set from HQ:
   - **Navigator:** full controls, browsing, starts games.
   - **Passenger:** play/pause, "Are we there yet?", plays games.
   - **Car Seat:** the screen is locked, with a grown-up unlock.
 - **Car Wi-Fi:** HQ makes its own network with a QR code and a three-word password, and tablets rejoin it automatically.
-- **Sound per device:** speaker, headphones only, or muted. HQ can also play the sound through the car stereo.
+- **Sound per device:** speaker, headphones only (wired or Bluetooth), or muted. HQ can also play the sound through the car stereo. Bluetooth headphones get their own timing nudge.
+- **A quick tour** the first time you open the app (replay it from Settings), plus a reminder to stop Android's battery saver from putting the app to sleep mid-trip.
 - **Built-in updater:** from GitHub releases, or straight from the HQ phone with no internet.
-
-<p align="center">
-  <img src="docs/screenshots/games.png" width="400" alt="Picking a game">
-  <img src="docs/screenshots/license-plates.png" width="400" alt="License Plate Hunt">
-  <img src="docs/screenshots/coloring.png" width="400" alt="Co-op Coloring">
-  <img src="docs/screenshots/rest-stop.png" width="400" alt="Rest stop">
-</p>
 
 See [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 

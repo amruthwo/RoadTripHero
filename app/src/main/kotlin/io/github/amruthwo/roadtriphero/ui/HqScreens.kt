@@ -109,6 +109,11 @@ private enum class HqTab(val label: String) { REMOTE("Remote"), LIBRARY("Library
 @Composable
 fun HqRoot(onLeaveHq: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(HqTab.REMOTE) }
+    var touring by rememberSaveable { mutableStateOf(!Prefs.hqTourSeen) }
+    if (touring) {
+        Tour(hqTour, onDone = { Prefs.hqTourSeen = true; touring = false })
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(title = {
@@ -143,7 +148,7 @@ fun HqRoot(onLeaveHq: () -> Unit) {
                 HqTab.LIBRARY -> LibraryScreen()
                 HqTab.GAMES -> HqGamesScreen()
                 HqTab.DEVICES -> DevicesScreen()
-                HqTab.SETTINGS -> HqSettingsScreen(onLeaveHq)
+                HqTab.SETTINGS -> HqSettingsScreen(onLeaveHq, onTour = { touring = true })
             }
         }
     }

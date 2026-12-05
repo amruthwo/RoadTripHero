@@ -179,6 +179,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
     ScreenPinning(activity, enabled = role.touchLocked)
 
     var showSettings by remember { mutableStateOf(false) }
+    var touring by remember { mutableStateOf(!Prefs.tabletTourSeen) }
     var showBrowse by remember { mutableStateOf(false) }
     LaunchedEffect(role) { if (!role.canBrowse) showBrowse = false }
     var carSeatUnlocked by remember { mutableStateOf(false) }
@@ -267,6 +268,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
         if (config.showSyncStats) SyncStats(player)
         if (showBrowse && connected) BrowsePanel(onClose = { showBrowse = false })
         if (connected) NoticeOverlay(notice, activity)
+        if (touring) Tour(tabletTour, onDone = { Prefs.tabletTourSeen = true; touring = false })
     }
 
     if (showBtTiming) {
@@ -279,6 +281,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
             hqVersion = welcome?.hqVersionName,
             onDismiss = { showSettings = false },
             onLeave = { showSettings = false; onLeaveTablet() },
+            onTour = { showSettings = false; touring = true },
         )
     }
 }
@@ -558,7 +561,7 @@ private fun SyncStats(player: SyncedPlayer) {
 }
 
 @Composable
-private fun TabletSettingsDialog(hqApkUrl: String?, hqVersion: String?, onDismiss: () -> Unit, onLeave: () -> Unit) {
+private fun TabletSettingsDialog(hqApkUrl: String?, hqVersion: String?, onDismiss: () -> Unit, onLeave: () -> Unit, onTour: () -> Unit) {
     var manual by remember { mutableStateOf(Prefs.manualHqHost.orEmpty()) }
     val host by Tablet.host.collectAsState()
     val conn by Tablet.conn.collectAsState()
@@ -578,8 +581,10 @@ private fun TabletSettingsDialog(hqApkUrl: String?, hqVersion: String?, onDismis
                             "Tap Done and it tries right away.")
                     },
                 )
+                BatteryReminder("If Android puts this tablet's app to sleep, the video stops.")
                 UpdateSection(hqApkUrl = hqApkUrl, hqVersion = hqVersion)
-                OutlinedButton(onClick = onLeave) { Text("Change device type") }
+                TextButton(onClick = onTour) { Text("Show the tour again") }
+                OutlinedButton(onClick = { onLeave() }) { Text("Change device type") }
             }
         },
         confirmButton = {

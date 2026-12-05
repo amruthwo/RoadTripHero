@@ -94,6 +94,13 @@ on port 47631, which also serves `/apk` for updates.
   their copy in app storage. Copies from 0.5.0/0.5.1 move next to their originals when Trip Prep opens.
   Rescans skip the copies (`Library.knownIds`); Undo deletes the copy.
 
+**Done in v0.5.3:**
+- first-launch tour (ui/Tour.kt): 7 cards on HQ, 4 on a tablet (for the grown-up setting it up); replay from
+  Settings. `Prefs.hqTourSeen` / `tabletTourSeen`.
+- battery optimization: the tour's last card and a reminder card in HQ and tablet settings open Android's
+  "always run in background" prompt (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); the card hides once allowed.
+- README screenshots of the player (playback, Up next, search), made in headless Chromium with a fake HQ.
+
 **Next, roughly in order:**
 1. Real-trip feedback on v0.5 (own shows and Trip Prep especially).
 2. Ideas: more coloring pictures, per-tablet messages, a "how far have we come" trip summary.

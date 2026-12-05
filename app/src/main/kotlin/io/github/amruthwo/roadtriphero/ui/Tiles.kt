@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
  * a row is the same width and height.
  */
 @Composable
-fun Tiles(cards: List<@Composable () -> Unit>, modifier: Modifier = Modifier) {
+fun Tiles(cards: List<@Composable () -> Unit>, modifier: Modifier = Modifier, header: @Composable () -> Unit = {}) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val cols = when {
             maxWidth >= 1000.dp -> 3
@@ -36,6 +36,7 @@ fun Tiles(cards: List<@Composable () -> Unit>, modifier: Modifier = Modifier) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            header()
             for (row in cards.chunked(cols)) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (card in row) Box(Modifier.weight(1f).fillMaxHeight()) { card() }

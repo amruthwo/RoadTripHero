@@ -74,13 +74,13 @@ import io.github.amruthwo.roadtriphero.util.Net
 import kotlin.math.abs
 
 @Composable
-internal fun HqSettingsScreen(onLeaveHq: () -> Unit) {
+internal fun HqSettingsScreen(onLeaveHq: () -> Unit, onTour: () -> Unit) {
     val context = LocalContext.current
     val offset by Hq.hqAudioOffsetMs.collectAsState()
     var confirmLeave by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var hqName by remember { mutableStateOf(Prefs.deviceName) }
-    Tiles(listOf(
+    Tiles(header = { BatteryReminder("If Android puts HQ to sleep, the videos stop on every tablet.") }, cards = listOf(
         {
             TileCard {
                 Text("Regular hotspot (alternative)", style = MaterialTheme.typography.titleMedium)
@@ -136,6 +136,7 @@ internal fun HqSettingsScreen(onLeaveHq: () -> Unit) {
                 TextButton(onClick = {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}")))
                 }) { Text("Source code on GitHub") }
+                TextButton(onClick = onTour) { Text("Show the tour again") }
                 OutlinedButton(onClick = { confirmLeave = true }) { Text("Stop HQ and change device type") }
             }
         },

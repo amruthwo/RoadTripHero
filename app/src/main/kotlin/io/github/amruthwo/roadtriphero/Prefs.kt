@@ -57,6 +57,14 @@ object Prefs {
         get() = sp.getString("lastHqHost", null)
         set(v) = sp.edit { putString("lastHqHost", v) }
 
+    /** The first-launch tour has been seen (or skipped) on this device as HQ / as a tablet. */
+    var hqTourSeen: Boolean
+        get() = sp.getBoolean("hqTourSeen", false)
+        set(v) = sp.edit { putBoolean("hqTourSeen", v) }
+    var tabletTourSeen: Boolean
+        get() = sp.getBoolean("tabletTourSeen", false)
+        set(v) = sp.edit { putBoolean("tabletTourSeen", v) }
+
     /** This tablet's own extra audio timing, used only while Bluetooth audio is connected. */
     var btAudioOffsetMs: Int
         get() = sp.getInt("btAudioOffsetMs", 0)
