@@ -245,7 +245,10 @@ class MediaServer(private val context: Context) {
 
     private enum class CachePolicy { LONG, REVALIDATE, NEVER }
 
-    private class Source(val length: Long, val mime: String, val cache: CachePolicy = CachePolicy.REVALIDATE, val open: () -> InputStream)
+    private class Source(
+        val length: Long, val mime: String, val cache: CachePolicy = CachePolicy.REVALIDATE,
+        val avgBytesPerSec: Long = 0, val open: () -> InputStream,
+    )
 
     private fun bytesSource(bytes: ByteArray, mime: String, cache: CachePolicy = CachePolicy.NEVER) =
         Source(bytes.size.toLong(), mime, cache) { bytes.inputStream() }
@@ -273,7 +276,8 @@ class MediaServer(private val context: Context) {
             val cr = context.contentResolver
             val len = cr.openFileDescriptor(uri, "r")?.use { it.statSize } ?: return null
             if (len <= 0) return null
-            return Source(len, cr.getType(uri) ?: "video/mp4") { cr.openInputStream(uri)!! }
+            val avgBytesPerSec = if (item.durationMs > 0) len * 1000 / item.durationMs else 0L
+            return Source(len, cr.getType(uri) ?: "video/mp4", avgBytesPerSec = avgBytesPerSec) { cr.openInputStream(uri)!! }
         }
         // Browser player files. The page reloads itself when /version changes, i.e. after HQ updates.
         if (path == "/version") return bytesSource(webVersion.toByteArray(), "text/plain")
@@ -349,15 +353,28 @@ class MediaServer(private val context: Context) {
             }
             out.write(head.toByteArray(Charsets.US_ASCII))
             if (method == "HEAD") return
+            // Browsers (Safari especially) download the whole video as fast as the Wi-Fi allows, which
+            // swamps the car network and delays everyone's sync messages. Pace them at 3x the video's
+            // bitrate after a 20 s head start. The Android app buffers sensibly by itself.
+            val isBrowser = headers["user-agent"]?.contains("Mozilla") == true
+            val pace = if (isBrowser && src.avgBytesPerSec > 0) maxOf(src.avgBytesPerSec * 3, 400_000L) else 0L
+            val burst = pace * 20
+            val t0 = System.nanoTime()
             src.open().use { inp ->
                 skipFully(inp, start)
                 val buf = ByteArray(64 * 1024)
                 var left = count
+                var sent = 0L
                 while (left > 0) {
                     val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
                     if (n < 0) break
                     out.write(buf, 0, n)
                     left -= n
+                    sent += n
+                    if (pace > 0 && sent > burst) {
+                        val aheadMs = (sent - burst) * 1000 / pace - (System.nanoTime() - t0) / 1_000_000
+                        if (aheadMs > 0) Thread.sleep(aheadMs)
+                    }
                 }
             }
             out.flush()

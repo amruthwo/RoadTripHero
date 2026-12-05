@@ -49,11 +49,14 @@ class ClockSync {
   // fastest exchanges from the last ~2 minutes, and once settled, move the estimate slowly (a few ms per
   // sample) so one odd reading can't yank playback around. A big, lasting change still gets through.
   constructor() { this.reset(); }
-  reset() { this.samples = []; this.offset = 0; this.bestRtt = Infinity; this.count = 0; this.farCount = 0; }
+  reset() { this.samples = []; this.offset = 0; this.bestRtt = Infinity; this.count = 0; this.farCount = 0; this.lowestEver = Infinity; this.skipped = 0; }
   get ready() { return this.count >= 5; }
   add(t0, t1, t2, t3) {
     const rtt = (t3 - t0) - (t2 - t1);
     if (rtt < 0) return;
+    this.lowestEver = Math.min(this.lowestEver, rtt);
+    // A congested exchange (the Wi-Fi busy with video) says nothing reliable about the clock: once settled, skip it.
+    if (this.count > 20 && rtt > Math.max(60e6, 3 * this.lowestEver)) { this.skipped++; return; }
     this.samples.push({ o: ((t1 - t0) + (t2 - t3)) / 2, r: rtt });
     if (this.samples.length > 120) this.samples.shift();
     this.count++;
@@ -371,7 +374,7 @@ function tick() {
   }
 }
 setInterval(tick, 50);
-setInterval(() => { if (state && state.playing && started) dlog(`sync err=${syncErr.toFixed(0)} off=${(clock.offset / 1e6).toFixed(1)} rtt=${(clock.bestRtt / 1e6).toFixed(1)} rate=${video.playbackRate} rs=${video.readyState} buffered=${video.buffered.length ? (video.buffered.end(video.buffered.length - 1) - video.currentTime).toFixed(1) : 0}s`); }, 2000);
+setInterval(() => { if (state && state.playing && started) dlog(`sync err=${syncErr.toFixed(0)} off=${(clock.offset / 1e6).toFixed(1)} rtt=${(clock.bestRtt / 1e6).toFixed(1)} skipped=${clock.skipped} rate=${video.playbackRate} rs=${video.readyState} buffered=${video.buffered.length ? (video.buffered.end(video.buffered.length - 1) - video.currentTime).toFixed(1) : 0}s`); }, 2000);
 
 // Keep the screen on while connected (Safari 16.4+).
 let wakeLock = null;

@@ -83,7 +83,10 @@ object Tablet {
     /** Outgoing messages, built at write time (so ping timestamps are as late as possible). */
     @Volatile private var outbox: Channel<() -> Msg>? = null
 
-    fun serverNowOrNull(): Long? = if (clock.isReady) clock.toServer(SystemClock.elapsedRealtimeNanos()) else null
+    /** HQ's clock, or null when it can't be trusted. Null also while disconnected, so playback pauses
+     *  instead of running on from the buffer when HQ goes away. */
+    fun serverNowOrNull(): Long? =
+        if (clock.isReady && _conn.value == Conn.CONNECTED) clock.toServer(SystemClock.elapsedRealtimeNanos()) else null
 
     fun thumbUrl(mediaId: String): String? = mediaBaseUrl()?.let { "$it/thumb/$mediaId" }
 
