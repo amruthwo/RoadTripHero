@@ -276,6 +276,9 @@ class GameEngineTest {
         e.act(pass, GameActionType.MOVE, 3) // top row complete
         assertEquals(GamePhase.FINISHED, e.state.phase)
         assertEquals(listOf("pass"), e.state.winners)
+        now += GameEngine.FINISHED_CLOSE_NS
+        assertTrue(e.tick())
+        assertEquals(null, e.state.kind, "a finished game closes by itself")
         assertTrue(GameEngine.bingoLine(List(16) { it % 5 == 0 }), "diagonal")
     }
 
@@ -349,5 +352,101 @@ class GameEngineTest {
         assertEquals("pass", e.state.turn)
         e.act(pass, GameActionType.MOVE, 0, h = true)
         assertEquals("pass", e.state.turn, "only player left keeps the turn")
+    }
+
+    @Test
+    fun `trivia level is a lobby option for runners only`() {
+        val e = lobby(GameKind.TRIVIA)
+        assertTrue(!e.act(pass, GameActionType.OPTION, 1), "passenger can't change it")
+        assertTrue(e.act(nav, GameActionType.OPTION, 1))
+        assertEquals(1, e.state.option)
+        e.act(nav, GameActionType.START)
+        val q = e.state.trivia!!.question
+        assertTrue(GameContent.triviaHard.any { it.text == q }, "hard questions")
+    }
+
+    @Test
+    fun `plates are claimed once, can be let go, and finish picks the top spotter`() {
+        val e = lobby(GameKind.PLATES); e.act(nav, GameActionType.START)
+        assertTrue(e.act(pass, GameActionType.MOVE, 4))
+        assertTrue(!e.act(nav, GameActionType.MOVE, 4), "already claimed")
+        e.act(nav, GameActionType.MOVE, 5); e.act(nav, GameActionType.MOVE, 6)
+        assertTrue(e.act(nav, GameActionType.MOVE, 6), "let go of a mistake")
+        assertEquals(1, e.state.players.first { it.id == "nav" }.score)
+        e.act(pass, GameActionType.MOVE, 7)
+        assertTrue(!e.act(pass, GameActionType.FINISH), "passenger can't finish")
+        e.act(nav, GameActionType.FINISH)
+        assertEquals(GamePhase.FINISHED, e.state.phase)
+        assertEquals(listOf("pass"), e.state.winners)
+    }
+
+    @Test
+    fun `tap race counts taps only during the race`() {
+        val e = lobby(GameKind.TAP_RACE); e.act(nav, GameActionType.START)
+        assertTrue(!e.act(pass, GameActionType.MOVE, 3), "too early")
+        now += GameEngine.RACE_COUNTDOWN_NS
+        assertTrue(e.act(pass, GameActionType.MOVE, 30))
+        assertTrue(!e.act(pass, GameActionType.MOVE, 20), "counts only go up")
+        e.act(nav, GameActionType.MOVE, 25)
+        now += GameEngine.RACE_LENGTH_NS + GameEngine.RACE_LATE_NS + 1
+        assertTrue(!e.act(nav, GameActionType.MOVE, 99), "too late")
+        assertTrue(!e.tick()); now += GameEngine.RACE_SETTLE_NS
+        assertTrue(e.tick())
+        assertEquals(GamePhase.FINISHED, e.state.phase)
+        assertEquals(listOf("pass"), e.state.winners)
+        assertEquals(30, e.state.players.first { it.id == "pass" }.score)
+    }
+
+    @Test
+    fun `coloring paints cells for everyone and uses the chosen picture`() {
+        val e = lobby(GameKind.COLORING)
+        e.act(nav, GameActionType.OPTION, 2)
+        e.act(nav, GameActionType.START)
+        val c = e.state.canvas!!
+        assertEquals(2, c.template)
+        assertTrue(e.handle(pass, GameAction(GameActionType.MOVE, values = listOf(3, 0, 1, 2))))
+        assertEquals(listOf(3, 3, 3, -1), e.state.canvas!!.cells.take(4))
+        assertTrue(e.handle(nav, GameAction(GameActionType.MOVE, values = listOf(-1, 1))), "eraser")
+        assertEquals(-1, e.state.canvas!!.cells[1])
+        assertTrue(!e.handle(nav, GameAction(GameActionType.MOVE, values = listOf(99, 1))), "bad colour")
+        e.act(nav, GameActionType.FINISH)
+        assertEquals(GamePhase.FINISHED, e.state.phase)
+    }
+
+    @Test
+    fun `content is sane`() {
+        for (q in GameContent.trivia + GameContent.triviaHard) {
+            assertEquals(3, q.wrong.size, q.text)
+            assertTrue(q.answer !in q.wrong, q.text)
+        }
+        assertEquals(64, GameContent.plates.size)
+        assertEquals("Alberta", GameContent.plates[GameContent.FIRST_CANADIAN_PLATE])
+        assertTrue(GameContent.bingoSpots.size >= 16)
+    }
+}
+
+class ScreenLimitsTest {
+    @Test
+    fun `folder limits allow the folder and everything under it`() {
+        val all = DeviceConfig(name = "a")
+        assertTrue(all.allows("Movies/Scary"))
+        val little = DeviceConfig(name = "b", folders = listOf("Kids/Little ones"))
+        assertTrue(little.allows("Kids/Little ones"))
+        assertTrue(little.allows("Kids/Little ones/Bluey"))
+        assertTrue(!little.allows("Kids"))
+        assertTrue(!little.allows("Kids/Little ones 2"))
+        assertTrue(!little.allows(""))
+    }
+
+    @Test
+    fun `notices and own-show states survive the wire, and old peers ignore new fields`() {
+        val n = Notice(5, NoticeKind.REST_STOP, "Rest stop!", "🚻")
+        assertEquals(n, Wire.decode(Wire.encode(n)))
+        val s = PlaybackState(epoch = 3, channel = "tab1")
+        assertEquals(s, Wire.decode(Wire.encode(s)))
+        // A message from an older HQ (no channel/folders) still decodes with defaults.
+        val old = Wire.decode("""{"t":"config","config":{"name":"x"}}""") as ConfigUpdate
+        assertEquals(emptyList(), old.config.folders)
+        assertTrue(!old.config.ownShow)
     }
 }

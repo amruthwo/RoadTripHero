@@ -3,30 +3,68 @@
 # Road Trip Hero
 
 Synchronized movies for the back seat. A parent's phone ("HQ") plays videos stored on it to
-several kids' tablets at once, perfectly in step, over the phone's Wi-Fi hotspot. No internet,
-no streaming services, no accounts.
+several kids' tablets at once, in step, over the phone's own Wi-Fi. No internet, no streaming
+services, no accounts.
 
-**Status: early development.** The current build is for testing sync on real devices.
+**Status:** in active development, and tested on real road trips with a handful of Android
+tablets and iPhones.
 
 ## Features
 
-- **Synced playback** across cheap tablets: clock sync plus small inaudible speed corrections, aiming for under 20 ms between devices playing out loud.
+**Watching**
+- **Synced playback** on cheap tablets: clock sync plus small speed corrections keep screens within a few frames of each other, so you can play out loud.
+- **iPads and iPhones too**, in Safari: scan a QR code on HQ. Save it to the Home Screen for an app icon. Nothing to install.
+- **Up next queue, bookmarks and a folder library**, run from HQ or from a Navigator tablet.
+- **Its own show:** any tablet can watch something different from everyone else.
+- **Allowed videos per tablet:** limit the little one's screen to a "Little ones" folder. Anything else shows "Something else is on".
+- **Trip Prep:** converts videos on the phone so they play everywhere (MKV → MP4 for iPads) and shrinks big ones to 720p or 480p for older tablets. The original files are kept.
+
+**On the road**
+- **"Are we there yet?"** Set a destination on HQ (search, or share from a map app). Tablets get a button that shows time and distance left, with a little car on a road. Uses OpenStreetMap.
+- **Rest stop button:** pauses every screen, bookmarks the spot, and shows "Rest stop!" until you're back on the road.
+- **Messages to the back seat:** "Snack time! 🍎", "Look out the window! 👀" or your own words, on every screen.
+- **Quiet time:** now, after this video, or on a timer. Every screen pauses and goes dark.
+
+**Games** (everyone opts in each round; the parent can play too)
+- 🚗 **Car Bingo**: spot things out the window.
+- 🃏 **Memory Match**: take turns finding pairs.
+- ✏️ **Dots & Boxes**: close a box and go again.
+- ❓ **Buzzer Trivia**: easy and hard question sets, with a bonus point for the fastest right answer.
+- 🗺️ **License Plate Hunt**: claim U.S. states and Canadian provinces as you spot them.
+- ⚡ **Tap Race**: ten seconds of the fastest tapping you can do.
+- 🎨 **Co-op Coloring**: everyone colors the same picture at once.
+- **Trip champs**: a running tally of wins for the whole trip.
+
+**Set-up**
 - **Access levels** for each tablet, set from HQ:
-  - **Navigator:** full controls.
-  - **Passenger:** play/pause only.
+  - **Navigator:** full controls, browsing, starts games.
+  - **Passenger:** play/pause, "Are we there yet?", plays games.
   - **Car Seat:** the screen is locked, with a grown-up unlock.
+- **Car Wi-Fi:** HQ makes its own network with a QR code and a three-word password, and tablets rejoin it automatically.
 - **Sound per device:** speaker, headphones only, or muted. HQ can also play the sound through the car stereo.
-- **Remembers devices:** tablets find HQ automatically and get friendly names like "Clever Grape".
 - **Built-in updater:** from GitHub releases, or straight from the HQ phone with no internet.
 
-Planned: QR pairing, background conversion to 480p/720p for weak tablets, bookmarks and queue,
-an **"Are we there yet?"** trip-progress overlay (OpenStreetMap), and simple car games.
-See [docs/DESIGN.md](docs/DESIGN.md).
+<p align="center">
+  <img src="docs/screenshots/games.png" width="400" alt="Picking a game">
+  <img src="docs/screenshots/license-plates.png" width="400" alt="License Plate Hunt">
+  <img src="docs/screenshots/coloring.png" width="400" alt="Co-op Coloring">
+  <img src="docs/screenshots/rest-stop.png" width="400" alt="Rest stop">
+</p>
+
+See [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Install
 
 Download the APK from [Releases](https://github.com/amruthwo/RoadTripHero/releases) onto the phone
 and each tablet (Android 7.0 or newer). On Fire tablets, allow "Apps from unknown sources" first.
+iPads and iPhones need no install: open the address shown on HQ's Devices tab.
+
+### First trip
+
+1. On the parent's phone, open Road Trip Hero and choose **This is the HQ phone**. Add a folder of videos in **Library**.
+2. Under **Devices**, turn on the car Wi-Fi. Join it on each tablet by scanning the QR code.
+3. Open Road Trip Hero on each tablet and choose **This is a back-seat tablet**. Tablets find HQ by themselves.
+4. Give each tablet a name and an access level under **Devices**, then press play.
 
 ## Build
 

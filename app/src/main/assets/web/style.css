@@ -90,9 +90,9 @@ button:disabled { opacity:.35; }
 .g-scores { flex:1; display:flex; justify-content:flex-end; gap:6px; flex-wrap:wrap; }
 .g-score { color:var(--ink); font-weight:700; font-size:16px; padding:6px 12px; border-radius:20px; border:3px solid transparent; white-space:nowrap; }
 .g-score.turn { border-color:#fff; } .g-score.away { opacity:.3; }
-.g-body { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; margin-top:12px; }
-.pill { border:0; border-radius:40px; color:var(--ink); font-weight:700; font-size:18px; padding:12px 22px; }
-.pill.big { font-size:26px; padding:18px 36px; }
+.g-body { flex:1; min-height:0; min-width:0; width:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; margin-top:12px; }
+.pill { border:0; border-radius:40px; color:var(--ink); font-weight:700; font-size:18px; height:52px; min-width:120px; padding:0 22px; white-space:nowrap; }
+.pill.big { font-size:24px; height:72px; min-width:220px; padding:0 32px; }
 .g-row { display:flex; gap:16px; align-items:center; justify-content:center; flex-wrap:wrap; }
 .g-center { display:flex; flex-direction:column; align-items:center; gap:16px; text-align:center; }
 .g-text { font-size:20px; } .dim { opacity:.7; }
@@ -100,7 +100,8 @@ button:disabled { opacity:.35; }
 .g-emoji { font-size:48px; } .g-emoji.big { font-size:64px; } .g-emoji.huge { font-size:72px; }
 .g-win { font-size:44px; font-weight:700; }
 .g-picker { flex:1; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; margin-top:16px; align-content:start; }
-.g-card { border:0; border-radius:28px; padding:20px; text-align:left; color:var(--ink); }
+.g-card { border:0; border-radius:28px; padding:20px; text-align:left; color:var(--ink); height:200px; display:flex; flex-direction:column; align-items:flex-start; }
+.g-players { margin-top:auto; }
 .g-name { font-size:26px; font-weight:700; } .g-blurb { font-size:16px; }
 .g-join { max-width:640px; border-radius:36px; padding:28px; display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center; }
 .g-join-title { font-size:32px; font-weight:700; } .g-join-sub { font-size:22px; }
@@ -122,3 +123,35 @@ button:disabled { opacity:.35; }
 .g-choice { border:0; border-radius:24px; color:var(--ink); font-size:26px; font-weight:700; padding:12px; }
 .g-choice:disabled { opacity:inherit; }
 .g-dot { display:inline-block; width:18px; height:18px; border-radius:50%; border:2px solid var(--ink); margin:4px 2px 0; }
+.g-tally { color:var(--yellow); font-size:18px; font-weight:700; margin-top:10px; }
+.g-opt { border:0; height:48px; border-radius:24px; padding:0 18px; font-size:18px; font-weight:700; background:rgba(255,255,255,.12); color:#fff; }
+.g-opt.on { background:var(--yellow); color:var(--ink); } .g-opt:disabled { opacity:1; }
+.g-fill { height:100%; width:100%; }
+.g-plates { flex:1; min-height:0; width:100%; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; align-content:start; }
+.g-plate { border:0; height:64px; border-radius:14px; background:rgba(255,255,255,.1); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 8px; }
+.g-plate.ca { background:rgba(255,255,255,.18); } .g-plate.claimed { color:var(--ink); } .g-plate:disabled { opacity:1; }
+.g-plate .p1 { font-size:16px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; } .g-plate .p2 { font-size:13px; opacity:.75; }
+.g-race { flex:1; min-height:0; width:100%; display:flex; flex-direction:column; align-items:center; gap:12px; }
+.g-race-msg { font-size:40px; font-weight:700; }
+.g-lanes { width:100%; display:flex; flex-direction:column; gap:6px; }
+.g-lane { position:relative; height:36px; border-radius:18px; background:rgba(255,255,255,.08); }
+.g-lane-name { position:absolute; right:12px; top:8px; font-size:14px; opacity:.7; }
+.g-car { position:absolute; top:0; width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; transition:left .15s; }
+.g-tap { flex:1; min-height:0; aspect-ratio:1; max-width:100%; border:0; border-radius:50%; opacity:.35; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--ink); touch-action:none; }
+.g-tap.going { opacity:1; } .g-tap span:first-child { font-size:64px; font-weight:700; } .g-tap-l { font-size:24px; font-weight:700; }
+.g-coloring { flex:1; min-height:0; min-width:0; width:100%; max-width:100%; display:flex; flex-direction:column; align-items:center; gap:10px; }
+.g-canvas-wrap { flex:1; min-height:0; min-width:0; width:100%; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+#g-canvas { border-radius:12px; touch-action:none; background:#fff; }
+.g-palette { flex-wrap:nowrap; overflow-x:auto; width:100%; justify-content:safe center; gap:8px; }
+.g-paint { flex:none; width:52px; height:52px; border-radius:50%; border:2px solid rgba(255,255,255,.35); font-size:26px; padding:0; }
+.g-paint.eraser { background:rgba(255,255,255,.15); } .g-paint.on { box-shadow:0 0 0 5px #fff inset; }
+/* ------------------------------------------------------------------ HQ notices */
+#notice { position:fixed; inset:0; z-index:30; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:32px; }
+.notice-message { background:rgba(0,0,0,.55); }
+.n-card { max-width:720px; border-radius:36px; padding:36px; background:linear-gradient(135deg, var(--yellow), var(--red)); color:var(--ink); }
+.n-emoji { font-size:80px; } .n-emoji.big { font-size:96px; }
+.n-text { font-size:40px; font-weight:700; } .n-hint { font-size:16px; opacity:.7; margin-top:12px; }
+.notice-rest_stop { background:linear-gradient(135deg, var(--teal), var(--purple)); }
+.n-title { font-size:48px; font-weight:700; } .n-sub { font-size:22px; opacity:.9; margin-top:12px; }
+.notice-quiet { background:#000; }
+.n-moon { font-size:72px; opacity:.35; } .n-quiet { font-size:24px; opacity:.3; }

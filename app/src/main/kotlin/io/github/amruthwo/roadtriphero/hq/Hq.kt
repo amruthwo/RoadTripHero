@@ -18,6 +18,9 @@ import io.github.amruthwo.roadtriphero.core.FriendlyNames
 import io.github.amruthwo.roadtriphero.core.NaturalOrder
 import io.github.amruthwo.roadtriphero.core.Hello
 import io.github.amruthwo.roadtriphero.core.Msg
+import io.github.amruthwo.roadtriphero.core.Notice
+import io.github.amruthwo.roadtriphero.core.NoticeKind
+import io.github.amruthwo.roadtriphero.core.TallyEntry
 import io.github.amruthwo.roadtriphero.core.PlaybackState
 import io.github.amruthwo.roadtriphero.core.Status
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 data class DeviceEntry(
@@ -57,7 +61,16 @@ object Hq {
     private val sessions = ConcurrentHashMap<String, ClientSession>()
 
     private val _state = MutableStateFlow(PlaybackState())
+    /** The car's show. */
     val state: StateFlow<PlaybackState> = _state
+
+    /** Screens watching their own show, by device id. */
+    private val _solo = MutableStateFlow<Map<String, PlaybackState>>(emptyMap())
+    val solo: StateFlow<Map<String, PlaybackState>> = _solo
+
+    /** One counter for every playback state HQ sends (car's show and own shows), so a screen that
+     *  switches between them never mistakes the new one for an old one. */
+    private val epochs = AtomicLong(0)
 
     private val _devices = MutableStateFlow<Map<String, DeviceEntry>>(emptyMap())
     val devices: StateFlow<Map<String, DeviceEntry>> = _devices
@@ -112,20 +125,13 @@ object Hq {
     private fun publish(transform: (PlaybackState) -> PlaybackState) {
         val s = synchronized(lock) {
             val cur = _state.value
-            transform(cur).copy(epoch = cur.epoch + 1).also { _state.value = it }
+            transform(cur).copy(epoch = epochs.incrementAndGet(), channel = "").also { _state.value = it }
         }
-        broadcast(s)
+        for ((id, session) in sessions) if (!ownShow(id)) session.send(s)
         if (!s.playing) saveResume(force = true)
     }
 
-    private fun start(item: LibraryItem, startMs: Long) = publish {
-        PlaybackState(
-            media = item.toMediaInfo(),
-            playing = true,
-            anchorServerNs = now() + (START_LEAD_MS + NEW_MEDIA_LEAD_MS) * 1_000_000,
-            anchorPositionMs = startMs,
-        )
-    }
+    private fun start(item: LibraryItem, startMs: Long) = publish { started(item, startMs) }
 
     /** Play a library item now. It goes into the playlist right after the current entry. */
     fun select(item: LibraryItem, startMs: Long = 0) {
@@ -152,24 +158,34 @@ object Hq {
         start(item, 0)
     }
 
-    fun play() = publish { s ->
-        val media = s.media ?: return@publish s
+    private fun played(s: PlaybackState): PlaybackState {
+        val media = s.media ?: return s
         val pos = s.positionAt(now()).let { if (media.durationMs > 0 && it >= media.durationMs - 500) 0 else it }
-        s.copy(playing = true, anchorServerNs = now() + START_LEAD_MS * 1_000_000, anchorPositionMs = pos, waitingFor = emptyList())
+        return s.copy(playing = true, anchorServerNs = now() + START_LEAD_MS * 1_000_000, anchorPositionMs = pos, waitingFor = emptyList())
     }
 
-    fun pause(waitingFor: List<String> = emptyList()) = publish { s ->
+    private fun paused(s: PlaybackState, waitingFor: List<String> = emptyList()) =
         s.copy(playing = false, anchorServerNs = now(), anchorPositionMs = s.positionAt(now()), waitingFor = waitingFor)
+
+    private fun seeked(s: PlaybackState, positionMs: Long): PlaybackState {
+        val dur = s.media?.durationMs ?: 0
+        val pos = positionMs.coerceIn(0, if (dur > 0) dur else Long.MAX_VALUE)
+        return if (s.playing) s.copy(anchorServerNs = now() + START_LEAD_MS * 1_000_000, anchorPositionMs = pos)
+        else s.copy(anchorServerNs = now(), anchorPositionMs = pos)
     }
+
+    private fun started(item: LibraryItem, startMs: Long) = PlaybackState(
+        media = item.toMediaInfo(), playing = true,
+        anchorServerNs = now() + (START_LEAD_MS + NEW_MEDIA_LEAD_MS) * 1_000_000, anchorPositionMs = startMs,
+    )
+
+    fun play() = publish(::played)
+
+    fun pause(waitingFor: List<String> = emptyList()) = publish { paused(it, waitingFor) }
 
     fun togglePlay() = if (_state.value.playing) pause() else play()
 
-    fun seek(positionMs: Long) = publish { s ->
-        val dur = s.media?.durationMs ?: 0
-        val pos = positionMs.coerceIn(0, if (dur > 0) dur else Long.MAX_VALUE)
-        if (s.playing) s.copy(anchorServerNs = now() + START_LEAD_MS * 1_000_000, anchorPositionMs = pos)
-        else s.copy(anchorServerNs = now(), anchorPositionMs = pos)
-    }
+    fun seek(positionMs: Long) = publish { seeked(it, positionMs) }
 
     fun skipBy(deltaMs: Long) = seek(position() + deltaMs)
 
@@ -186,10 +202,18 @@ object Hq {
     /** Called ~4x/second by HqService: handles end-of-video and resuming after waiting. */
     fun tick() {
         gameTick()
+        noticeTick()
+        for ((id, solo) in _solo.value) {
+            val m = solo.media ?: continue
+            if (solo.playing && m.durationMs > 0 && solo.positionAt(now()) >= m.durationMs) soloNext(id)
+        }
         val s = _state.value
         val media = s.media ?: return
         if (s.playing && media.durationMs > 0 && s.positionAt(now()) >= media.durationMs) {
-            next()
+            if (stopAfterThis.value) {
+                pause()
+                startQuiet()
+            } else next()
             return
         }
         if (!s.playing && s.waitingFor.isNotEmpty()) {
@@ -249,7 +273,18 @@ object Hq {
         rebuildCatalog()
     }
 
-    fun libraryItem(id: String?): LibraryItem? = id?.let { i -> _library.value.firstOrNull { it.id == i } }
+    /** Swaps in a new version of a video (Trip Prep), keeping its id so Up next and bookmarks still work. */
+    fun replaceLibraryItem(item: LibraryItem) {
+        _library.update { cur -> cur.map { if (it.id == item.id) item else it } }
+        Prefs.library = _library.value
+        synchronized(lock) { rebuildCatalog() }
+    }
+
+    /** Whether any screen is showing this video right now (so its file shouldn't change under it). */
+    fun isShowing(id: String): Boolean =
+        _state.value.media?.id == id || _solo.value.values.any { it.media?.id == id }
+
+        fun libraryItem(id: String?): LibraryItem? = id?.let { i -> _library.value.firstOrNull { it.id == i } }
 
     fun queueAdd(mediaId: String) = synchronized(lock) {
         if (libraryItem(mediaId) == null) return@synchronized
@@ -284,8 +319,8 @@ object Hq {
 
     // ---------------------------------------------------------------- bookmarks
 
-    fun addBookmark(label: String? = null) {
-        val s = _state.value
+    fun addBookmark(label: String? = null, from: PlaybackState = _state.value) {
+        val s = from
         val media = s.media ?: return
         val b = Bookmark(
             id = UUID.randomUUID().toString().take(8),
@@ -327,8 +362,189 @@ object Hq {
         Prefs.playlist = c.playlist
         Prefs.playlistIndex = c.currentIndex
         Prefs.bookmarks = c.bookmarks
-        broadcast(c)
+        for (id in sessions.keys) sendCatalogTo(id)
     }
+
+    // ---------------------------------------------------------------- per-screen views
+
+    private fun ownShow(deviceId: String) = _devices.value[deviceId]?.config?.ownShow == true
+
+    private fun configOf(deviceId: String) = _devices.value[deviceId]?.config
+
+    private fun allowedFor(deviceId: String, folder: String) = configOf(deviceId)?.allows(folder) ?: true
+
+    /** The library, Up next and bookmarks as one screen may see them (folder limits, own show). */
+    fun catalogFor(deviceId: String): Catalog {
+        val c = _catalog.value
+        val cfg = configOf(deviceId) ?: return c
+        if (cfg.folders.isEmpty() && !cfg.ownShow) return c
+        val library = c.library.filter { cfg.allows(it.folder) }
+        val ids = library.map { it.id }.toSet()
+        val bookmarks = c.bookmarks.filter { it.mediaId in ids }
+        if (!cfg.ownShow) return c.copy(library = library, bookmarks = bookmarks)
+        // Own show: Up next is the rest of the folder it's watching.
+        val cur = _solo.value[deviceId]?.media?.id
+        return c.copy(library = library, bookmarks = bookmarks,
+            playlist = listOfNotNull(cur) + soloUpNext(deviceId).map { it.id }, currentIndex = if (cur != null) 0 else -1)
+    }
+
+    /** What one screen should be playing, freshly stamped so it replaces whatever it had. */
+    fun stateFor(deviceId: String): PlaybackState =
+        (if (ownShow(deviceId)) _solo.value[deviceId] ?: PlaybackState(channel = deviceId) else _state.value)
+            .copy(epoch = epochs.incrementAndGet())
+
+    private fun sendCatalogTo(deviceId: String) { sessions[deviceId]?.send(catalogFor(deviceId)) }
+
+    // ---------------------------------------------------------------- own shows
+
+    /** Lets one screen watch something else. It starts from the car's show, paused, so nothing jumps. */
+    fun setOwnShow(deviceId: String, on: Boolean) {
+        if (on && _solo.value[deviceId]?.media == null) {
+            val m = _state.value
+            val media = m.media
+            val start = if (media != null && allowedFor(deviceId, media.folder)) paused(m).copy(channel = deviceId)
+            else PlaybackState(channel = deviceId)
+            _solo.update { it + (deviceId to start) }
+        }
+        // Back with everyone: its own show is over (so it doesn't keep "playing" unseen).
+        if (!on) _solo.update { it - deviceId }
+        updateDevice(deviceId) { it.copy(ownShow = on) }
+        sessions[deviceId]?.send(stateFor(deviceId))
+        sendCatalogTo(deviceId)
+    }
+
+    private fun publishSolo(deviceId: String, transform: (PlaybackState) -> PlaybackState) {
+        val s = synchronized(lock) {
+            val cur = _solo.value[deviceId] ?: PlaybackState(channel = deviceId)
+            transform(cur).copy(epoch = epochs.incrementAndGet(), channel = deviceId)
+                .also { n -> _solo.update { it + (deviceId to n) } }
+        }
+        if (ownShow(deviceId)) {
+            sessions[deviceId]?.send(s)
+            sendCatalogTo(deviceId)
+        }
+    }
+
+    fun soloSelect(deviceId: String, item: LibraryItem, startMs: Long = 0) {
+        if (!allowedFor(deviceId, item.folder)) return
+        publishSolo(deviceId) { started(item, startMs) }
+    }
+
+    fun soloPlay(deviceId: String) = publishSolo(deviceId, ::played)
+    fun soloPause(deviceId: String) = publishSolo(deviceId) { paused(it) }
+    fun soloSeek(deviceId: String, positionMs: Long) = publishSolo(deviceId) { seeked(it, positionMs) }
+
+    fun soloTogglePlay(deviceId: String) = if (_solo.value[deviceId]?.playing == true) soloPause(deviceId) else soloPlay(deviceId)
+
+    /** The videos after the current one in its folder (that this screen may watch). */
+    private fun soloUpNext(deviceId: String): List<LibraryItem> {
+        val cur = _solo.value[deviceId]?.media ?: return emptyList()
+        val inFolder = _library.value.filter { it.folder == cur.folder && allowedFor(deviceId, it.folder) }
+        val i = inFolder.indexOfFirst { it.id == cur.id }
+        return if (i < 0) emptyList() else inFolder.drop(i + 1)
+    }
+
+    fun soloNext(deviceId: String) {
+        val next = soloUpNext(deviceId).firstOrNull()
+        if (next != null) soloSelect(deviceId, next) else soloPause(deviceId)
+    }
+
+    fun soloPrevious(deviceId: String) {
+        val s = _solo.value[deviceId] ?: return
+        val cur = s.media ?: return
+        val inFolder = _library.value.filter { it.folder == cur.folder && allowedFor(deviceId, it.folder) }
+        val i = inFolder.indexOfFirst { it.id == cur.id }
+        if (s.positionAt(now()) > 5_000 || i <= 0) soloSeek(deviceId, 0) else soloSelect(deviceId, inFolder[i - 1])
+    }
+
+    // ---------------------------------------------------------------- notices, rest stops, quiet time
+
+    private val _notice = MutableStateFlow(Notice())
+    val notice: StateFlow<Notice> = _notice
+
+    /** When the sleep timer goes off (HQ clock), or null. */
+    val sleepAtNs = MutableStateFlow<Long?>(null)
+    /** Quiet time once the current video ends. */
+    val stopAfterThis = MutableStateFlow(false)
+
+    /** Shows that were playing when a rest stop began ("" = the car's show), to start again after. */
+    private var resumeAfterBreak = emptySet<String>()
+    private const val MESSAGE_SHOW_MS = 12_000L
+
+    private fun showNotice(kind: NoticeKind, text: String = "", emoji: String = "") {
+        val n = Notice(System.currentTimeMillis(), kind, text, emoji)
+        _notice.value = n
+        broadcast(n)
+    }
+
+    /** A quick message on every screen ("Snack time! 🍎"). */
+    fun sendMessage(text: String, emoji: String = "") {
+        if (_notice.value.kind == NoticeKind.REST_STOP || _notice.value.kind == NoticeKind.QUIET) return
+        showNotice(NoticeKind.MESSAGE, text.trim().take(120), emoji)
+    }
+
+    /** Pauses every show; returns the ones that were playing. */
+    private fun pauseEverything(): Set<String> {
+        val was = mutableSetOf<String>()
+        if (_state.value.playing) { was += ""; pause() }
+        for ((id, s) in _solo.value) if (s.playing) { was += id; soloPause(id) }
+        return was
+    }
+
+    private fun resume(channels: Set<String>) {
+        for (id in channels) if (id.isEmpty()) play() else soloPlay(id)
+    }
+
+    /** Pause everything, bookmark the spot, and put up a "Rest stop!" card. */
+    fun startRestStop() {
+        if (_notice.value.kind == NoticeKind.REST_STOP) return
+        if (_state.value.media != null) {
+            addBookmark("Rest stop · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date()))
+        }
+        resumeAfterBreak = resumeAfterBreak + pauseEverything()
+        showNotice(NoticeKind.REST_STOP, "Rest stop!", "🚻")
+    }
+
+    /** Back on the road: take the card down and carry on where everyone was. */
+    fun endRestStop() {
+        if (_notice.value.kind != NoticeKind.REST_STOP) return
+        showNotice(NoticeKind.NONE)
+        resume(resumeAfterBreak)
+        resumeAfterBreak = emptySet()
+    }
+
+    /** Lights out: pause everything and darken every screen. */
+    fun startQuiet() {
+        sleepAtNs.value = null
+        stopAfterThis.value = false
+        pauseEverything()
+        resumeAfterBreak = emptySet()
+        showNotice(NoticeKind.QUIET, "Quiet time", "🌙")
+    }
+
+    fun endQuiet() {
+        if (_notice.value.kind == NoticeKind.QUIET) showNotice(NoticeKind.NONE)
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepAtNs.value = minutes?.let { now() + it * 60_000_000_000L }
+        if (minutes != null) stopAfterThis.value = false
+    }
+
+    fun setStopAfterThis(on: Boolean) {
+        stopAfterThis.value = on
+        if (on) sleepAtNs.value = null
+    }
+
+    private fun noticeTick() {
+        sleepAtNs.value?.let { if (now() >= it) startQuiet() }
+        val n = _notice.value
+        if (n.kind == NoticeKind.MESSAGE && System.currentTimeMillis() - n.id > MESSAGE_SHOW_MS) {
+            _notice.value = Notice() // screens hide it themselves; this just stops new screens showing an old one
+        }
+    }
+
+    private val breakKinds = setOf(NoticeKind.REST_STOP, NoticeKind.QUIET)
 
     // ---------------------------------------------------------------- devices
 
@@ -358,6 +574,7 @@ object Hq {
             m[deviceId]?.let { m + (deviceId to it.copy(status = status, lastSeenMs = System.currentTimeMillis())) } ?: m
         }
         val s = _state.value
+        if (ownShow(deviceId) || s.media?.let { allowedFor(deviceId, it.folder) } == false) return
         if (waitForSlowest.value && s.playing && status.buffering &&
             (now() - s.anchorServerNs) / 1_000_000 > BUFFER_GRACE_MS
         ) {
@@ -371,8 +588,19 @@ object Hq {
     }
 
     fun onCommand(deviceId: String, cmd: Command) {
-        val role = _devices.value[deviceId]?.config?.role ?: return
+        val cfg = _devices.value[deviceId]?.config ?: return
+        val role = cfg.role
         if (!role.allows(cmd.action)) return
+        // Breaks and quiet time are HQ's call.
+        if (_notice.value.kind in breakKinds && cmd.action == CommandAction.PLAY) return
+        if (cfg.ownShow) return onOwnShowCommand(deviceId, cmd)
+        val okMedia = { id: String? -> libraryItem(id)?.let { cfg.allows(it.folder) } == true }
+        when (cmd.action) {
+            CommandAction.SELECT, CommandAction.QUEUE_ADD -> if (!okMedia(cmd.mediaId)) return
+            CommandAction.QUEUE_ADD_FOLDER -> if (cfg.folders.isNotEmpty() && cmd.folder?.let { f -> cfg.folders.any { Folders.isInside(f, it) } } != true) return
+            CommandAction.BOOKMARK_GOTO -> if (!okMedia(bookmarkMedia(cmd.bookmarkId))) return
+            else -> {}
+        }
         when (cmd.action) {
             CommandAction.PLAY -> play()
             CommandAction.PAUSE -> pause()
@@ -391,6 +619,30 @@ object Hq {
         }
     }
 
+    private fun bookmarkMedia(id: String?) = synchronized(lock) { bookmarks.firstOrNull { it.id == id }?.mediaId }
+
+    private fun onOwnShowCommand(deviceId: String, cmd: Command) {
+        val cfg = configOf(deviceId) ?: return
+        val pick = { id: String? -> libraryItem(id)?.takeIf { cfg.allows(it.folder) } }
+        when (cmd.action) {
+            CommandAction.PLAY -> soloPlay(deviceId)
+            CommandAction.PAUSE -> soloPause(deviceId)
+            CommandAction.SEEK -> cmd.positionMs?.let { soloSeek(deviceId, it) }
+            CommandAction.NEXT -> soloNext(deviceId)
+            CommandAction.PREVIOUS -> soloPrevious(deviceId)
+            CommandAction.SELECT -> pick(cmd.mediaId)?.let { soloSelect(deviceId, it) }
+            CommandAction.PLAY_INDEX -> cmd.index?.let { catalogFor(deviceId).playlist.getOrNull(it) }?.let(pick)?.let { soloSelect(deviceId, it) }
+            CommandAction.BOOKMARK_ADD -> addBookmark("${cfg.name}'s bookmark", _solo.value[deviceId] ?: return)
+            CommandAction.BOOKMARK_GOTO -> {
+                val b = synchronized(lock) { bookmarks.firstOrNull { it.id == cmd.bookmarkId } } ?: return
+                pick(b.mediaId)?.let { soloSelect(deviceId, it, b.positionMs) }
+            }
+            CommandAction.BOOKMARK_DELETE -> cmd.bookmarkId?.let(::deleteBookmark)
+            // Up next belongs to the car's show.
+            CommandAction.QUEUE_ADD, CommandAction.QUEUE_ADD_FOLDER, CommandAction.QUEUE_REMOVE, CommandAction.QUEUE_MOVE -> {}
+        }
+    }
+
     fun updateDevice(deviceId: String, transform: (DeviceConfig) -> DeviceConfig) {
         var newCfg: DeviceConfig? = null
         _devices.update { m ->
@@ -400,9 +652,11 @@ object Hq {
         }
         persistDevices()
         newCfg?.let { sessions[deviceId]?.send(ConfigUpdate(effective(it))) }
+        sendCatalogTo(deviceId)
     }
 
     fun forgetDevice(deviceId: String) {
+        _solo.update { it - deviceId }
         sessions.remove(deviceId)?.close()
         _devices.update { it - deviceId }
         persistDevices()
@@ -438,21 +692,49 @@ object Hq {
     /** A game action from a tablet, or from HQ's own Games tab (deviceId = this phone's id). */
     fun onGameAction(deviceId: String, action: GameAction) {
         val who = if (deviceId == Prefs.deviceId) {
-            GameEngine.Who(deviceId, "HQ", canStart = true, canPlay = true, joinOnOpen = false)
+            GameEngine.Who(deviceId, Prefs.hqPlayerName, canStart = true, canPlay = true, joinOnOpen = Prefs.hqPlaysGames)
         } else {
             val d = _devices.value[deviceId] ?: return
             GameEngine.Who(deviceId, d.config.name, d.config.role.canStartGames, d.config.role.canPlayGames)
         }
-        val before = _game.value.phase
         val changed = synchronized(games) { games.handle(who, action) }
-        if (!changed) return
+        if (changed) onGameChanged()
+    }
+
+    /** Shows a game paused, so they carry on once the game is closed. */
+    private var resumeAfterGame = emptySet<String>()
+
+    /** Trip champions: wins per player name, until the parent resets it. */
+    private var tally: Map<String, Int> = Prefs.gameTally
+
+    fun resetTally() {
+        tally = emptyMap()
+        Prefs.gameTally = tally
         publishGame()
-        // The show pauses while a game is on.
-        if (before != GamePhase.PLAYING && _game.value.phase == GamePhase.PLAYING && _state.value.playing) pause()
+    }
+
+    private fun onGameChanged() {
+        val before = _game.value
+        val now = synchronized(games) { games.state }
+        if (before.phase != GamePhase.FINISHED && now.phase == GamePhase.FINISHED && now.winners.isNotEmpty()) {
+            val t = tally.toMutableMap()
+            for (p in now.players) if (p.id in now.winners) t[p.name] = (t[p.name] ?: 0) + 1
+            tally = t
+            Prefs.gameTally = t
+        }
+        publishGame()
+        // The shows pause while a game is on, and pick up again when the game is closed.
+        if (before.phase != GamePhase.PLAYING && now.phase == GamePhase.PLAYING) {
+            resumeAfterGame = resumeAfterGame + pauseEverything()
+        }
+        if (before.kind != null && now.kind == null && resumeAfterGame.isNotEmpty()) {
+            if (_notice.value.kind !in breakKinds) resume(resumeAfterGame)
+            resumeAfterGame = emptySet()
+        }
     }
 
     private fun gameTick() {
-        if (synchronized(games) { games.tick() }) publishGame()
+        if (synchronized(games) { games.tick() }) onGameChanged()
     }
 
     private fun gameAway(deviceId: String, away: Boolean) {
@@ -460,7 +742,10 @@ object Hq {
     }
 
     private fun publishGame() {
-        val g = synchronized(games) { games.state }
+        val g = synchronized(games) { games.state }.copy(
+            tally = tally.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .map { TallyEntry(it.key, it.value) },
+        )
         _game.value = g
         broadcast(g)
     }

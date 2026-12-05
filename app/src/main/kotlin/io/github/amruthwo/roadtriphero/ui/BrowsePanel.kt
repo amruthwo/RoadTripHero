@@ -133,7 +133,8 @@ fun BrowsePanel(onClose: () -> Unit) {
                 if (catalog.playlist.isEmpty()) EmptyText("Nothing in Up next yet. Add some from All videos!")
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(catalog.playlist, key = { i, id -> "$i:$id" }) { i, id ->
-                        val m = byId[id]
+                        // Videos this screen isn't allowed to show stay out of its list.
+                        val m = byId[id] ?: return@itemsIndexed
                         val current = i == catalog.currentIndex
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -144,9 +145,9 @@ fun BrowsePanel(onClose: () -> Unit) {
                             RemoteThumb(id, Modifier.width(128.dp).aspectRatio(16f / 9f))
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(m?.title ?: "Video", color = Color.White, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                Text(m.title, color = Color.White, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (current) FontWeight.Bold else null)
-                                Text(if (current) "Playing now" else formatTime(m?.durationMs ?: 0), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                                Text(if (current) "Playing now" else formatTime(m.durationMs), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 RoundIcon(Icons.Filled.KeyboardArrowUp, "Move up", Kid.Teal, enabled = i > 0) {

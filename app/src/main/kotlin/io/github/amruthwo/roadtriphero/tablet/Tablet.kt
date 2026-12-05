@@ -17,6 +17,7 @@ import io.github.amruthwo.roadtriphero.core.ConfigUpdate
 import io.github.amruthwo.roadtriphero.core.DeviceConfig
 import io.github.amruthwo.roadtriphero.core.Hello
 import io.github.amruthwo.roadtriphero.core.Msg
+import io.github.amruthwo.roadtriphero.core.Notice
 import io.github.amruthwo.roadtriphero.core.PlaybackState
 import io.github.amruthwo.roadtriphero.core.Ping
 import io.github.amruthwo.roadtriphero.core.Pong
@@ -63,7 +64,27 @@ object Tablet {
     val host: StateFlow<String?> = _host
 
     private val _state = MutableStateFlow(PlaybackState())
+    /** What this screen plays: HQ's state, minus any video this screen isn't allowed to show. */
     val state: StateFlow<PlaybackState> = _state
+
+    /** HQ's state as received. */
+    @Volatile private var rawState = PlaybackState()
+
+    private val _blocked = MutableStateFlow(false)
+    /** True while the car's show is from a folder this screen isn't allowed to show. */
+    val blocked: StateFlow<Boolean> = _blocked
+
+    private val _notice = MutableStateFlow(Notice())
+    /** Rest stop, quiet time or a message from HQ. */
+    val notice: StateFlow<Notice> = _notice
+
+    private fun applyState() {
+        val s = rawState
+        val media = s.media
+        val blocked = media != null && !_config.value.allows(media.folder)
+        _blocked.value = blocked
+        _state.value = if (blocked) s.copy(media = null, playing = false) else s
+    }
 
     private val _config = MutableStateFlow(DeviceConfig(name = ""))
     val config: StateFlow<DeviceConfig> = _config
@@ -245,8 +266,10 @@ object Tablet {
                     is Pong -> clock.addSample(msg.clientSendNs, msg.serverRecvNs, msg.serverSendNs, t3)
                     is PlaybackState -> if (msg.epoch > lastEpoch) {
                         lastEpoch = msg.epoch
-                        _state.value = msg
+                        rawState = msg
+                        applyState()
                     }
+                    is Notice -> _notice.value = msg
                     is Catalog -> _catalog.value = msg
                     is GameState -> _game.value = msg
                     is TripInfo -> { tripReceivedAt = SystemClock.elapsedRealtime(); _trip.value = msg }
@@ -254,12 +277,15 @@ object Tablet {
                         _welcome.value = msg
                         msg.carWifi?.let { CarWifiJoin.remember(context, it) }
                         _config.value = msg.config
+                        _notice.value = Notice()
+                        applyState()
                         Prefs.lastHqHost = host
                         _host.value = host
                         _conn.value = Conn.CONNECTED
                     }
                     is ConfigUpdate -> {
                         _config.value = msg.config
+                        applyState()
                         if (msg.config.name.isNotBlank()) Prefs.deviceName = msg.config.name
                     }
                     else -> {}

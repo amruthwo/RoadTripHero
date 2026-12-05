@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.roadtriphero.ui
+
+import android.text.format.Formatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.amruthwo.roadtriphero.hq.Hq
+import io.github.amruthwo.roadtriphero.hq.TripPrep
+
+/** Library tab: "3 videos won't play on iPads · Fix" and conversion progress. */
+@Composable
+fun TripPrepCard() {
+    val context = LocalContext.current
+    val library by Hq.library.collectAsState()
+    val checks by TripPrep.checks.collectAsState()
+    val jobs by TripPrep.jobs.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(library) { TripPrep.checkAll(context) }
+    if (library.isEmpty()) return
+    val ids = library.map { it.id }.toSet()
+    val ipad = checks.filter { it.key in ids && TripPrep.Issue.IPAD in it.value.issues }.size
+    val heavy = checks.filter { it.key in ids && TripPrep.Issue.HEAVY in it.value.issues }.size
+    val running = jobs.filter { it.status == TripPrep.Status.WAITING || it.status == TripPrep.Status.CONVERTING || it.status == TripPrep.Status.SWAPPING }
+    Card(onClick = { open = true }) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.AutoFixHigh, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Trip Prep", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        running.isNotEmpty() -> running.first().let { "Converting ${it.title}… ${it.progress}%" } +
+                            if (running.size > 1) " (+${running.size - 1} more)" else ""
+                        ipad + heavy == 0 && checks.keys.containsAll(ids) -> "Every video should play everywhere. 👍"
+                        ipad + heavy == 0 -> "Checking videos…"
+                        else -> listOfNotNull(
+                            ipad.takeIf { it > 0 }?.let { "$it won't play on iPads" },
+                            heavy.takeIf { it > 0 }?.let { "$it heavy for older tablets" },
+                        ).joinToString(" · ")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            TextButton({ open = true }) { Text(if (ipad + heavy > 0) "Fix" else "Open") }
+        }
+    }
+    if (open) TripPrepDialog { open = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TripPrepDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val library by Hq.library.collectAsState()
+    val checks by TripPrep.checks.collectAsState()
+    val jobs by TripPrep.jobs.collectAsState()
+    var quality by remember { mutableStateOf(TripPrep.Quality.HD720) }
+    // Start with the videos that need it ticked.
+    val chosen = remember {
+        mutableStateListOf<String>().apply {
+            addAll(library.filter { it.originalUri == null && checks[it.id]?.issues?.isNotEmpty() == true }.map { it.id })
+        }
+    }
+    LaunchedEffect(Unit) { TripPrep.cleanOrphans(context) }
+    val free = remember(jobs) { TripPrep.freeBytes(context) }
+    val needed = library.filter { it.id in chosen }.sumOf { TripPrep.estimateBytes(it, quality) }
+    val size = { b: Long -> Formatter.formatShortFileSize(context, b) }
+
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Trip Prep") },
+                    navigationIcon = { IconButton(onClose) { Icon(Icons.Filled.Close, "Close") } },
+                )
+            },
+            bottomBar = {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${chosen.size} picked · about ${size(needed)} · ${size(free)} free on this phone",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (needed > free) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = { TripPrep.enqueue(context, library.filter { it.id in chosen }, quality); chosen.clear() },
+                        enabled = chosen.isNotEmpty() && needed < free, modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Convert ${chosen.size} video${if (chosen.size == 1) "" else "s"}") }
+                }
+            },
+        ) { pad ->
+            LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Text("Makes MP4 copies that play on every tablet and iPad. Your original files stay as they are. " +
+                        "Keep HQ open while it works; it's quicker with the phone plugged in.",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TripPrep.Quality.entries.forEach { q ->
+                            FilterChip(quality == q, { quality = q }, label = { Text(q.label.substringBefore(" (")) })
+                        }
+                    }
+                }
+                if (jobs.isNotEmpty()) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Converting", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            TextButton(TripPrep::clearFinished) { Text("Clear finished") }
+                        }
+                    }
+                    items(jobs, key = { "job:" + it.id }) { j ->
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(j.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when (j.status) {
+                                        TripPrep.Status.WAITING -> "Waiting"
+                                        TripPrep.Status.CONVERTING -> "${j.progress}%"
+                                        TripPrep.Status.SWAPPING -> "Ready · switches over once it's off screen"
+                                        TripPrep.Status.DONE -> "Done ✓"
+                                        TripPrep.Status.FAILED -> "Failed"
+                                        TripPrep.Status.CANCELLED -> "Cancelled"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                if (j.status == TripPrep.Status.WAITING || j.status == TripPrep.Status.CONVERTING) {
+                                    IconButton({ TripPrep.cancel(j.id) }) { Icon(Icons.Filled.Close, "Cancel") }
+                                }
+                            }
+                            if (j.status == TripPrep.Status.CONVERTING) LinearProgressIndicator({ j.progress / 100f }, Modifier.fillMaxWidth())
+                            j.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2) }
+                        }
+                    }
+                }
+                item { Text("Videos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+                items(library, key = { it.id }) { item ->
+                    val c = checks[item.id]
+                    val on = item.id in chosen
+                    Row(Modifier.fillMaxWidth().clickable { if (on) chosen -= item.id else chosen += item.id }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(on, { if (it) chosen += item.id else chosen -= item.id })
+                        Thumbnail(item, Modifier.size(width = 80.dp, height = 45.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(
+                                    if (item.width > 0) "${minOf(item.width, item.height)}p" else null,
+                                    c?.sizeBytes?.takeIf { it > 0 }?.let(size),
+                                    if (item.originalUri != null) "converted ✓" else null,
+                                ).joinToString(" · ") + (c?.issues?.takeIf { it.isNotEmpty() }?.joinToString(prefix = " · ") { it.label } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (c?.issues?.isNotEmpty() == true && item.originalUri == null) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                        if (item.originalUri != null) TextButton({ TripPrep.undo(context, item) }, enabled = !Hq.isShowing(item.id)) { Text("Undo") }
+                    }
+                }
+            }
+        }
+    }
+}

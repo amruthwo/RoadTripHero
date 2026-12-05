@@ -134,6 +134,7 @@ const deviceId = localStorage.rthDeviceId || (localStorage.rthDeviceId = (crypto
 const clock = new ClockSync();
 const drift = new DriftController();
 let ws = null, connected = false, started = false;
+let rawState = null, blocked = false, notice = { kind: 'NONE' }, noticeTimer = null;
 let state = null, lastEpoch = -1, config = { name: '', role: 'PASSENGER', audioMode: 'HEADPHONES_ONLY', audioOffsetMs: 0, showSyncStats: false };
 let catalog = { library: [], playlist: [], currentIndex: -1, bookmarks: [] };
 let unsupported = null;
@@ -145,7 +146,8 @@ const role = () => ROLES[config.role] || ROLES.PASSENGER;
 
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 const t0 = performance.now();
-function dlog(text) { send({ t: 'log', text: `${((performance.now() - t0) / 1000).toFixed(2)}s ${text}` }); }
+// Diagnostics for HQ's log, only while sync stats are switched on for this screen.
+function dlog(text) { if (config.showSyncStats) send({ t: 'log', text: `${((performance.now() - t0) / 1000).toFixed(2)}s ${text}` }); }
 ['waiting', 'stalled', 'playing', 'pause', 'seeking', 'seeked', 'ratechange', 'loadstart', 'canplay', 'emptied', 'error'].forEach((ev) =>
   video.addEventListener(ev, () => dlog(`video ${ev} t=${video.currentTime.toFixed(3)} rs=${video.readyState} rate=${video.playbackRate} err=${syncErr.toFixed(0)}`)));
 
@@ -175,12 +177,13 @@ function connect() {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     switch (m.t) {
       case 'pong': clock.add(m.clientSendNs, m.serverRecvNs, m.serverSendNs, t3); break;
-      case 'welcome': connected = true; applyConfig(m.config); render(); break;
+      case 'welcome': connected = true; applyConfig(m.config); showNotice({ kind: 'NONE' }); render(); break;
       case 'config': applyConfig(m.config); render(); break;
+      case 'notice': showNotice(m); break;
       case 'catalog': dlog(`catalog ${ev.data.length} bytes`); catalog = m; renderBrowse(); render(); break;
       case 'game': onGame(m); break;
       case 'trip': trip = m; tripAt = performance.now(); if (!m.active) hideTrip(); render(); break;
-      case 'state': dlog(`state epoch=${m.epoch} playing=${m.playing} media=${m.media ? m.media.title.slice(0, 30) : '-'}`); if (m.epoch > lastEpoch) { lastEpoch = m.epoch; setState(m); render(); } break;
+      case 'state': dlog(`state epoch=${m.epoch} playing=${m.playing} media=${m.media ? m.media.title.slice(0, 30) : '-'}`); if (m.epoch > lastEpoch) { lastEpoch = m.epoch; rawState = m; applyRaw(); render(); } break;
     }
   };
   ws.onclose = () => {
@@ -205,7 +208,33 @@ function applyConfig(c) {
   if (c.name) localStorage.rthName = c.name;
   video.muted = c.audioMode === 'MUTED'; // iOS ignores video.volume; the iPad's buttons set the level.
   if (role().locked !== wasLocked) { unlocked = false; }
+  applyRaw();
 }
+
+// Folder limits: a video this screen isn't allowed to show is treated as nothing playing.
+const allows = (folder) => !(config.folders && config.folders.length) || config.folders.some((f) => !f || folder === f || folder.startsWith(f + '/'));
+function applyRaw() {
+  if (!rawState) return;
+  blocked = !!rawState.media && !allows(rawState.media.folder || '');
+  setState(blocked ? { ...rawState, media: null, playing: false } : rawState);
+}
+
+// HQ's full-screen moments: a quick message, a rest stop, or quiet time.
+function showNotice(n) {
+  notice = n;
+  clearTimeout(noticeTimer);
+  const el = $('#notice');
+  el.className = n.kind === 'NONE' ? 'hidden' : `notice-${n.kind.toLowerCase()}`;
+  if (n.kind === 'MESSAGE') {
+    el.innerHTML = `<div class="n-card"><div class="n-emoji">${esc(n.emoji || '')}</div><div class="n-text">${esc(n.text)}</div><div class="n-hint">Message from HQ · tap to close</div></div>`;
+    noticeTimer = setTimeout(() => { if (notice === n) showNotice({ kind: 'NONE' }); }, 10000);
+  } else if (n.kind === 'REST_STOP') {
+    el.innerHTML = `<div class="n-emoji big">${esc(n.emoji || '🚻')}</div><div class="n-title">${esc(n.text || 'Rest stop!')}</div><div class="n-sub">Stretch your legs! The show will wait right here.</div>`;
+  } else if (n.kind === 'QUIET') {
+    el.innerHTML = `<div class="n-moon">${esc(n.emoji || '🌙')}</div><div class="n-quiet">${esc(n.text || 'Quiet time')}</div>`;
+  } else el.innerHTML = '';
+}
+$('#notice').addEventListener('click', (e) => { e.stopPropagation(); if (notice.kind === 'MESSAGE') showNotice({ kind: 'NONE' }); });
 
 function setState(s) {
   const old = state;
@@ -403,6 +432,8 @@ function render() {
     $('#waiting-title').textContent = "This one won't play here";
     $('#waiting-sub').textContent = `"${state.media.title}" is ${kind} file, which this browser can't play. The Android tablets can. It'll come back for the next MP4 video.`;
   }
+  else if (blocked) { $('#waiting-title').textContent = 'Something else is on'; $('#waiting-sub').textContent = `This one isn't for ${config.name}. Back soon!`; }
+  else if (state && state.channel) { $('#waiting-title').textContent = 'Ready!'; $('#waiting-sub').textContent = `Pick a show of your own! This screen is ${config.name}.`; }
   else { $('#waiting-title').textContent = 'Ready!'; $('#waiting-sub').textContent = `Waiting for HQ to pick a show. This screen is ${config.name}.`; }
 
   const r = role();
@@ -415,7 +446,7 @@ function render() {
   if (!showControls) return;
 
   const eff = r.locked ? ROLES.PASSENGER : r;
-  $('#title').textContent = state.media.title;
+  $('#title').textContent = (state.channel ? '⭐ ' : '') + state.media.title;
   $('#trip-btn').classList.toggle('hidden', !(trip.active && r.eta));
   $('#games-btn').classList.toggle('hidden', !r.startGames);
   $('#bookmark-btn').classList.toggle('hidden', !eff.browse);
@@ -579,9 +610,13 @@ function renderBrowse() {
   const thumb = (id, extra = '') => `<div class="thumb ${extra}" style="background-image:url('/thumb/${encodeURIComponent(id)}')">`;
   if (browseTab === 0) {
     if (!catalog.playlist.length) { body.innerHTML = '<div class="empty">Nothing in Up next yet. Add some from All videos!</div>'; return; }
+    const own = !!(state && state.channel);
     body.innerHTML = catalog.playlist.map((id, i) => {
-      const m = byId.get(id) || { title: 'Video', durationMs: 0 };
+      const m = byId.get(id);
+      if (!m) return ''; // not allowed on this screen
       const cur = i === catalog.currentIndex;
+      if (own) return `<div class="row ${cur ? 'current' : ''}" data-play-index="${i}">${thumb(id)}</div>
+        <div class="tile-text"><div class="t1">${esc(m.title)}</div><div class="t2">${cur ? 'Playing now' : fmt(m.durationMs)}</div></div></div>`;
       return `<div class="row ${cur ? 'current' : ''}" data-play-index="${i}">${thumb(id)}</div>
         <div class="tile-text"><div class="t1">${esc(m.title)}</div><div class="t2">${cur ? 'Playing now' : fmt(m.durationMs)}</div></div>
         <div class="actions">

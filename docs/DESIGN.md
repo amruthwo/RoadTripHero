@@ -56,15 +56,27 @@ on port 47631, which also serves `/apk` for updates.
 - browser player for iPads/iPhones (WebSocket + same sync method)
 - "Are we there yet?": destination by search (Nominatim) or share from a map app; one OSRM route request,
   then GPS progress on HQ; straight-line × 1.25 fallback; 10-second overlay on tablets (not Car Seat)
-- games (in progress): Car Bingo, Memory Match, Dots & Boxes, Buzzer Trivia. HQ runs every game
+- games: Car Bingo, Memory Match, Dots & Boxes, Buzzer Trivia. HQ runs every game
   (core/GameEngine.kt) and broadcasts `GameState`; screens send `GameAction`. Navigator or HQ opens a lobby,
-  Passengers and Navigators opt in each round, Car Seat never plays. The show pauses when a game starts.
+  Passengers and Navigators opt in each round, Car Seat never plays. The shows pause while a game is on.
   Android UI in ui/games/GameUi.kt (also HQ's Games tab); browser UI in assets/web/games.js.
 
+**Done in v0.5:**
+- more games: License Plate Hunt, Tap Race, Co-op Coloring; easy/hard trivia; trip champs tally; HQ can play
+- notices (`Notice`): message, rest stop (pauses, bookmarks, resumes after), quiet time (now, after this
+  video, or a timer; screens go dark)
+- own show per tablet: `PlaybackState.channel` is "" for the car's show or the device id. Every state HQ sends
+  takes its epoch from one counter, so a screen switching shows never drops the new state as stale. Own-show
+  Up next is the rest of the folder.
+- allowed folders per tablet (`DeviceConfig.folders`): HQ filters that screen's catalog and refuses its
+  commands for other videos; the screen hides a disallowed car show ("Something else is on")
+- Trip Prep (hq/TripPrep.kt, Media3 Transformer): checks container and codecs, converts to H.264/AAC MP4 at
+  the same size, 720p or 480p, one at a time on the main looper. The converted copy keeps the library id, swaps
+  in only when that video isn't on any screen, and can be undone (the original file is never touched).
+
 **Next, roughly in order:**
-1. **More games** (ideas): License Plate Hunt, Tap Race, Co-op Coloring.
-2. **Trip Prep:** convert/compress videos on HQ (Media3 Transformer): MKV→MP4 for iPads, 480p/720p for weak tablets.
-3. **Stretch:** a different video per tablet (Navigators). Bandwidth is fine at 480p, about 1.5 Mbps each.
+1. Real-trip feedback on v0.5 (own shows and Trip Prep especially).
+2. Ideas: more coloring pictures, per-tablet messages, a "how far have we come" trip summary.
 
 ## Screen sizes to support
 

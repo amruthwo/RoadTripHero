@@ -62,7 +62,14 @@ data class DeviceConfig(
     /** Manual latency nudge, positive = this device plays later. For speakers that lag (e.g. Bluetooth). */
     val audioOffsetMs: Int = 0,
     val showSyncStats: Boolean = false,
-)
+    /** Library folders this screen may show; empty = everything. Anything else is hidden on this screen. */
+    val folders: List<String> = emptyList(),
+    /** Watching its own show instead of the car's (see [PlaybackState.channel]). */
+    val ownShow: Boolean = false,
+) {
+    /** Whether a video in [folder] may be shown on this screen. */
+    fun allows(folder: String): Boolean = folders.isEmpty() || folders.any { Folders.isInside(folder, it) }
+}
 
 /** Tablet -> HQ clock probe. */
 @Serializable @SerialName("ping")
@@ -84,6 +91,8 @@ data class PlaybackState(
     val anchorPositionMs: Long = 0,
     /** Device ids HQ is waiting on (buffering) before resuming. */
     val waitingFor: List<String> = emptyList(),
+    /** "" for the car's show; a device id for a screen watching its own show. */
+    val channel: String = "",
 ) : Msg {
     /** Where playback should be at the given HQ time. Before the anchor time a playing state holds at the anchor. */
     fun positionAt(serverNs: Long): Long {
@@ -169,7 +178,6 @@ data class Status(
     val audible: Boolean,
 ) : Msg
 
-/** HQ -> tablet: settings changed. */
 /**
  * "Are we there yet?": what tablets may show. HQ keeps its own location to itself; only the
  * remaining distance and time go out. [active] is false when no destination is set.
@@ -193,6 +201,28 @@ data class TripInfo(
 @Serializable @SerialName("log")
 data class ClientLog(val text: String) : Msg
 
+/** What a [Notice] is. */
+@Serializable
+enum class NoticeKind {
+    NONE,
+    /** A quick message from HQ ("Snack time!"). Screens hide it after a few seconds or a tap. */
+    MESSAGE,
+    /** Everything paused for a break; stays up until HQ ends it. */
+    REST_STOP,
+    /** Lights out: screens go dark until HQ ends it. */
+    QUIET,
+}
+
+/** HQ -> all: a full-screen card on every screen (or none). Each new notice gets a new [id]. */
+@Serializable @SerialName("notice")
+data class Notice(
+    val id: Long = 0,
+    val kind: NoticeKind = NoticeKind.NONE,
+    val text: String = "",
+    val emoji: String = "",
+) : Msg
+
+/** HQ -> tablet: settings changed. */
 @Serializable @SerialName("config")
 data class ConfigUpdate(val config: DeviceConfig) : Msg
 

@@ -36,6 +36,22 @@ object Prefs {
         get() = sp.getString("name", null) ?: FriendlyNames.forId(deviceId)
         set(v) = sp.edit { putString("name", v) }
 
+    /** HQ's name in games ("Mom", "Dad"…). */
+    var hqPlayerName: String
+        get() = sp.getString("hqPlayerName", null)?.takeIf { it.isNotBlank() } ?: "Parent"
+        set(v) = sp.edit { putString("hqPlayerName", v.trim()) }
+
+    /** Trip champions: wins per player name. */
+    var gameTally: Map<String, Int>
+        get() = sp.getString("gameTally", null)?.let { runCatching { Wire.json.decodeFromString(tallySer, it) }.getOrNull() } ?: emptyMap()
+        set(v) = sp.edit { putString("gameTally", Wire.json.encodeToString(tallySer, v)) }
+    private val tallySer = kotlinx.serialization.serializer<Map<String, Int>>()
+
+    /** Whether HQ joins the games it starts. */
+    var hqPlaysGames: Boolean
+        get() = sp.getBoolean("hqPlaysGames", false)
+        set(v) = sp.edit { putBoolean("hqPlaysGames", v) }
+
     // --- Tablet ---
     var lastHqHost: String?
         get() = sp.getString("lastHqHost", null)

@@ -200,10 +200,11 @@ class ClientSession(private val transport: Transport) {
                         send(Welcome(hqName = Prefs.deviceName, hqVersionCode = BuildConfig.VERSION_CODE,
                             hqVersionName = BuildConfig.VERSION_NAME, config = cfg,
                             carWifi = CarWifi.activeCredentials().takeIf { msg.platform == "android" }))
-                        send(Hq.catalog.value)
-                        send(Hq.state.value)
+                        send(Hq.catalogFor(msg.deviceId))
+                        send(Hq.stateFor(msg.deviceId))
                         send(Trip.info.value)
                         send(Hq.game.value)
+                        Hq.notice.value.takeIf { it.kind != io.github.amruthwo.roadtriphero.core.NoticeKind.NONE }?.let { send(it) }
                     }
                     is Status -> deviceId?.let { Hq.onStatus(it, msg) }
                     is Command -> deviceId?.let { Hq.onCommand(it, msg) }

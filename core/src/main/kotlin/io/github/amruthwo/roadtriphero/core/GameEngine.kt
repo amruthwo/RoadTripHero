@@ -22,9 +22,13 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
     private var triviaQuestions: List<GameContent.Question> = emptyList()
     private var triviaCorrect = -1
     private var triviaRevealUntilNs = 0L
-    private val usedQuestions = mutableSetOf<Int>()
+    /** Questions already asked this trip, per level, so they don't repeat soon. */
+    private val usedQuestions = mutableMapOf<Int, MutableSet<Int>>()
+
+    private var finishedAtNs = 0L
 
     private fun set(s: GameState): Boolean {
+        if (s.phase == GamePhase.FINISHED && state.phase != GamePhase.FINISHED) finishedAtNs = nowNs()
         state = s.copy(epoch = state.epoch + 1)
         return true
     }
@@ -65,6 +69,23 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
                 start(kind, here)
             }
             GameActionType.END -> if (mayRun && s.kind != null) set(GameState()) else false
+            GameActionType.OPTION -> {
+                val max = when (s.kind) {
+                    GameKind.TRIVIA -> 1
+                    GameKind.COLORING -> GameContent.coloringTemplates.size - 1
+                    else -> return false
+                }
+                if (s.phase != GamePhase.LOBBY || !mayRun || a.index !in 0..max || a.index == s.option) return false
+                set(s.copy(option = a.index))
+            }
+            GameActionType.FINISH -> {
+                if (s.phase != GamePhase.PLAYING || !mayRun) return false
+                when (s.kind) {
+                    GameKind.PLATES -> set(s.copy(phase = GamePhase.FINISHED, winners = topScorers(s.players).takeIf { s.players.any { it.score > 0 } } ?: emptyList()))
+                    GameKind.COLORING -> set(s.copy(phase = GamePhase.FINISHED, winners = emptyList()))
+                    else -> false
+                }
+            }
             GameActionType.MOVE -> {
                 if (s.phase != GamePhase.PLAYING || !inGame) return false
                 when (s.kind) {
@@ -72,6 +93,9 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
                     GameKind.MEMORY -> memoryFlip(who.id, a.index)
                     GameKind.DOTS -> dotsLine(who.id, a.horizontal, a.index)
                     GameKind.TRIVIA -> triviaAnswer(who.id, a.index)
+                    GameKind.PLATES -> plateClaim(who.id, a.index)
+                    GameKind.TAP_RACE -> raceTaps(who.id, a.index)
+                    GameKind.COLORING -> paint(a.values)
                     null -> false
                 }
             }
@@ -81,8 +105,10 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
     /** Timers: Memory flips mismatches back; Trivia closes and reveals questions. */
     fun tick(): Boolean {
         val s = state
-        if (s.phase != GamePhase.PLAYING) return false
         val now = nowNs()
+        // A finished game nobody closes ends by itself (so the show can carry on).
+        if (s.phase == GamePhase.FINISHED) return if (now - finishedAtNs >= FINISHED_CLOSE_NS) set(GameState()) else false
+        if (s.phase != GamePhase.PLAYING) return false
         return when (s.kind) {
             GameKind.MEMORY -> if (memorySecond >= 0 && now >= memoryHideAtNs) {
                 val shown = s.memory!!.shown.toMutableList()
@@ -97,6 +123,13 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
                     t.revealing && now >= triviaRevealUntilNs -> nextQuestion()
                     else -> false
                 }
+            }
+            GameKind.TAP_RACE -> {
+                val r = s.race ?: return false
+                if (now < r.endNs + RACE_SETTLE_NS) return false
+                val players = s.players.map { it.copy(score = r.taps[it.id] ?: 0) }
+                val winners = if (players.any { it.score > 0 }) topScorers(players) else emptyList()
+                set(s.copy(phase = GamePhase.FINISHED, players = players, winners = winners))
             }
             else -> false
         }
@@ -127,7 +160,7 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
         memoryFirst = -1; memorySecond = -1
         triviaPicks.clear(); triviaFastest = null
         val base = state.copy(phase = GamePhase.PLAYING, players = ps, winners = emptyList(), turn = null,
-            bingo = emptyList(), memory = null, dots = null, trivia = null)
+            bingo = emptyList(), memory = null, dots = null, trivia = null, plates = null, race = null, canvas = null)
         return when (kind) {
             GameKind.BINGO -> set(base.copy(bingo = ps.map { p ->
                 BingoCard(p.id, GameContent.bingoSpots.indices.shuffled(random).take(BINGO_CELLS), List(BINGO_CELLS) { false })
@@ -143,17 +176,70 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
                 set(base.copy(turn = ps.first().id, dots = DotsBoard(r, c,
                     List((r + 1) * c) { null }, List(r * (c + 1)) { null }, List(r * c) { null })))
             }
+            GameKind.PLATES -> set(base.copy(plates = PlateBoard(List(GameContent.plates.size) { null })))
+            GameKind.TAP_RACE -> {
+                val start = nowNs() + RACE_COUNTDOWN_NS
+                set(base.copy(race = TapRace(start, start + RACE_LENGTH_NS)))
+            }
+            GameKind.COLORING -> set(base.copy(canvas = ColoringCanvas(GameContent.COLORING_COLS, GameContent.COLORING_ROWS,
+                List(GameContent.COLORING_COLS * GameContent.COLORING_ROWS) { -1 }, state.option)))
             GameKind.TRIVIA -> {
-                val bank = GameContent.trivia
-                var fresh = bank.indices.filter { it !in usedQuestions }
-                if (fresh.size < TRIVIA_ROUND) { usedQuestions.clear(); fresh = bank.indices.toList() }
+                val level = state.option
+                val bank = GameContent.trivia(level)
+                val used = usedQuestions.getOrPut(level) { mutableSetOf() }
+                var fresh = bank.indices.filter { it !in used }
+                if (fresh.size < TRIVIA_ROUND) { used.clear(); fresh = bank.indices.toList() }
                 val pick = fresh.shuffled(random).take(TRIVIA_ROUND)
-                usedQuestions += pick
+                used += pick
                 triviaQuestions = pick.map { bank[it] }
                 state = base.copy(epoch = state.epoch)
                 askQuestion(0)
             }
         }
+    }
+
+    // ------------------------------------------------------------------ License Plate Hunt
+
+    private fun plateClaim(id: String, index: Int): Boolean {
+        val s = state
+        val b = s.plates ?: return false
+        if (index !in b.claimedBy.indices) return false
+        val owner = b.claimedBy[index]
+        val delta = when (owner) {
+            null -> 1
+            id -> -1 // tapped by mistake: let go of it
+            else -> return false
+        }
+        val claimed = b.claimedBy.toMutableList().also { it[index] = if (owner == null) id else null }
+        return set(s.copy(plates = PlateBoard(claimed),
+            players = s.players.map { if (it.id == id) it.copy(score = it.score + delta) else it }))
+    }
+
+    // ------------------------------------------------------------------ Tap Race
+
+    private fun raceTaps(id: String, count: Int): Boolean {
+        val s = state
+        val r = s.race ?: return false
+        val now = nowNs()
+        if (now < r.startNs || now > r.endNs + RACE_LATE_NS) return false
+        val c = count.coerceIn(0, RACE_MAX_TAPS)
+        if (c <= (r.taps[id] ?: 0)) return false
+        return set(s.copy(race = r.copy(taps = r.taps + (id to c))))
+    }
+
+    // ------------------------------------------------------------------ Co-op Coloring
+
+    private fun paint(values: List<Int>): Boolean {
+        val s = state
+        val c = s.canvas ?: return false
+        val color = values.firstOrNull() ?: return false
+        if (color !in -1 until GameContent.COLORING_COLORS) return false
+        val cells = c.cells.toMutableList()
+        var changed = false
+        for (k in values.drop(1).take(400)) {
+            if (k in cells.indices && cells[k] != color) { cells[k] = color; changed = true }
+        }
+        return if (changed) set(s.copy(canvas = c.copy(cells = cells))) else false
     }
 
     private fun nextColor(players: List<Player>): Int = (0 until 8).firstOrNull { c -> players.none { it.color == c } } ?: players.size % 8
@@ -310,6 +396,13 @@ class GameEngine(private val nowNs: () -> Long, private val random: Random = Ran
         const val MEMORY_SHOW_NS = 1_500_000_000L
         const val TRIVIA_ANSWER_NS = 20_000_000_000L
         const val TRIVIA_REVEAL_NS = 4_000_000_000L
+        const val FINISHED_CLOSE_NS = 90_000_000_000L
+        /** Tap Race: "3, 2, 1" before the start, 10 seconds of tapping, then a moment for late counts to arrive. */
+        const val RACE_COUNTDOWN_NS = 3_500_000_000L
+        const val RACE_LENGTH_NS = 10_000_000_000L
+        const val RACE_LATE_NS = 800_000_000L
+        const val RACE_SETTLE_NS = 1_200_000_000L
+        const val RACE_MAX_TAPS = 250
 
         fun bingoLine(marked: List<Boolean>): Boolean {
             val n = BINGO_SIZE

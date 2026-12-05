@@ -29,6 +29,9 @@ object GameContent {
 
     private fun q(text: String, answer: String, vararg wrong: String) = Question(text, answer, wrong.toList())
 
+    /** Trivia for a level: 0 easy (younger kids), 1 hard (older kids). */
+    fun trivia(level: Int) = if (level == 1) triviaHard else trivia
+
     /** Kid-friendly general knowledge. The right answer is listed first; choices get shuffled. */
     val trivia = listOf(
         // Animals
@@ -204,5 +207,206 @@ object GameContent {
         q("What is the name of a house made of snow blocks?", "Igloo", "Tent", "Cabin", "Hut"),
         q("What is the day after Friday?", "Saturday", "Thursday", "Sunday", "Monday"),
         q("Which holiday has jack-o'-lanterns?", "Halloween", "Thanksgiving", "Easter", "New Year's"),
+    )
+
+    /** Harder questions for older kids (about 9 and up). */
+    val triviaHard = listOf(
+        // Science
+        q("What gas do plants take in from the air?", "Carbon dioxide", "Oxygen", "Helium", "Nitrogen"),
+        q("What gas do we need to breathe in to live?", "Oxygen", "Carbon dioxide", "Helium", "Hydrogen"),
+        q("What is H2O better known as?", "Water", "Salt", "Air", "Sugar"),
+        q("What is the center of an atom called?", "Nucleus", "Electron", "Shell", "Core"),
+        q("Which planet has the most moons we know of?", "Saturn", "Earth", "Mars", "Venus"),
+        q("What force keeps the planets going around the Sun?", "Gravity", "Magnetism", "Wind", "Friction"),
+        q("How long does it take Earth to go around the Sun?", "About 365 days", "About 30 days", "24 hours", "About 7 days"),
+        q("How long does it take Earth to spin once?", "About 24 hours", "About 365 days", "About 1 hour", "About 7 days"),
+        q("Which part of a plant makes food from sunlight?", "Leaves", "Roots", "Flowers", "Bark"),
+        q("What is the boiling point of water in Celsius?", "100°", "50°", "212°", "0°"),
+        q("What is the boiling point of water in Fahrenheit?", "212°", "100°", "180°", "32°"),
+        q("What are animals that eat only plants called?", "Herbivores", "Carnivores", "Omnivores", "Insectivores"),
+        q("What is the closest planet to Earth, on average?", "Mercury", "Mars", "Jupiter", "Neptune"),
+        q("Which organ cleans your blood?", "Kidneys", "Lungs", "Stomach", "Heart"),
+        q("What is the hardest natural material?", "Diamond", "Gold", "Iron", "Granite"),
+        q("What kind of animal is a whale?", "Mammal", "Fish", "Reptile", "Amphibian"),
+        q("What do you call molten rock outside a volcano?", "Lava", "Magma", "Ash", "Basalt"),
+        q("What is the biggest bone in your body?", "Femur (thigh bone)", "Skull", "Spine", "Rib"),
+        q("Which blood cells fight germs?", "White blood cells", "Red blood cells", "Platelets", "Plasma"),
+        q("Light from the Sun takes about how long to reach Earth?", "8 minutes", "8 seconds", "8 hours", "8 days"),
+        q("What is the study of weather called?", "Meteorology", "Geology", "Biology", "Astronomy"),
+        q("Which metal is liquid at room temperature?", "Mercury", "Iron", "Silver", "Copper"),
+        q("Which layer of the Earth do we live on?", "The crust", "The mantle", "The core", "The magma"),
+        q("What makes a rainbow?", "Light bending through raindrops", "Clouds reflecting color", "Wind on water", "The Moon"),
+        // Geography & history
+        q("What is the capital of Canada?", "Ottawa", "Toronto", "Vancouver", "Montreal"),
+        q("What is the capital of Australia?", "Canberra", "Sydney", "Melbourne", "Perth"),
+        q("What is the capital of Japan?", "Tokyo", "Kyoto", "Osaka", "Beijing"),
+        q("What is the capital of the United Kingdom?", "London", "Paris", "Dublin", "Edinburgh"),
+        q("What is the longest river in South America?", "Amazon", "Nile", "Mississippi", "Danube"),
+        q("Who was the first President of the United States?", "George Washington", "Abraham Lincoln", "Thomas Jefferson", "John Adams"),
+        q("In what year did people first walk on the Moon?", "1969", "1959", "1979", "1989"),
+        q("Who was the first person to walk on the Moon?", "Neil Armstrong", "Buzz Aldrin", "Yuri Gagarin", "John Glenn"),
+        q("How many states are in the United States?", "50", "48", "52", "45"),
+        q("How many stripes are on the U.S. flag?", "13", "50", "10", "12"),
+        q("Which ocean is the deepest?", "Pacific", "Atlantic", "Indian", "Arctic"),
+        q("Mount Kilimanjaro is on which continent?", "Africa", "Asia", "South America", "Europe"),
+        q("Which country has the most people?", "India", "USA", "Russia", "Brazil"),
+        q("What language do people speak in Brazil?", "Portuguese", "Spanish", "Brazilian", "French"),
+        q("The Statue of Liberty was a gift from which country?", "France", "England", "Spain", "Italy"),
+        q("Which is the smallest U.S. state?", "Rhode Island", "Delaware", "Connecticut", "Hawaii"),
+        q("Which U.S. state is called the Lone Star State?", "Texas", "Alaska", "Arizona", "Montana"),
+        q("Which river flows through the Grand Canyon?", "Colorado River", "Mississippi River", "Rio Grande", "Columbia River"),
+        q("Which ancient people built Machu Picchu?", "The Inca", "The Maya", "The Romans", "The Egyptians"),
+        q("Which country is home to the city of Rome?", "Italy", "Greece", "Spain", "France"),
+        q("What is the largest country in South America?", "Brazil", "Argentina", "Peru", "Chile"),
+        q("Which line divides Earth into north and south halves?", "The equator", "The prime meridian", "The tropics", "The date line"),
+        // Math & words
+        q("What is 12 × 12?", "144", "124", "132", "122"),
+        q("What is 9 × 7?", "63", "56", "72", "67"),
+        q("What is 100 ÷ 4?", "25", "20", "40", "24"),
+        q("What is 15% of 100?", "15", "1.5", "150", "85"),
+        q("What is the next prime number after 7?", "11", "9", "8", "13"),
+        q("How many sides does an octagon have?", "8", "6", "10", "12"),
+        q("How many degrees are in a right angle?", "90", "45", "180", "360"),
+        q("How many degrees are in a full circle?", "360", "180", "100", "90"),
+        q("What is the Roman numeral for 10?", "X", "V", "L", "C"),
+        q("What is the Roman numeral for 50?", "L", "X", "C", "D"),
+        q("How many seconds are in 3 minutes?", "180", "120", "300", "160"),
+        q("If a car drives 60 miles in 1 hour, how far in 3 hours?", "180 miles", "120 miles", "63 miles", "200 miles"),
+        q("What is 1/2 + 1/4?", "3/4", "2/6", "1/6", "2/4"),
+        q("What is a word that means the opposite of another word?", "Antonym", "Synonym", "Homonym", "Acronym"),
+        q("What is a word that means the same as another word?", "Synonym", "Antonym", "Pronoun", "Verb"),
+        q("What kind of word is \"quickly\"?", "Adverb", "Noun", "Verb", "Adjective"),
+        q("How many years are in a century?", "100", "10", "1,000", "50"),
+        q("How many sides does a pentagon have?", "5", "4", "6", "8"),
+        // Animals & nature
+        q("What is the fastest bird (diving)?", "Peregrine falcon", "Eagle", "Ostrich", "Hummingbird"),
+        q("Which animal has the longest neck?", "Giraffe", "Ostrich", "Camel", "Llama"),
+        q("What is a baby swan called?", "Cygnet", "Duckling", "Gosling", "Chick"),
+        q("What is a baby goat called?", "Kid", "Lamb", "Calf", "Foal"),
+        q("How many bones does a shark have?", "Zero (it's cartilage)", "About 100", "About 200", "About 50"),
+        q("What do you call an animal that is active at night?", "Nocturnal", "Diurnal", "Hibernating", "Migratory"),
+        q("What is it called when animals sleep all winter?", "Hibernation", "Migration", "Camouflage", "Metamorphosis"),
+        q("Which mammal can truly fly?", "Bat", "Flying squirrel", "Sugar glider", "Lemur"),
+        q("How many legs does a lobster have?", "10", "8", "6", "12"),
+        q("What is the largest land animal?", "African elephant", "Hippo", "Rhino", "Giraffe"),
+        q("Which tree drops acorns?", "Oak", "Maple", "Pine", "Birch"),
+        q("What are baby frogs called before legs grow?", "Tadpoles", "Froglets", "Polliwags", "Larvae"),
+        // Sports, music & fun
+        q("How many points is a touchdown worth (before the kick)?", "6", "3", "7", "2"),
+        q("How many players are on a basketball team on the court?", "5", "6", "7", "11"),
+        q("In which sport would you do a slam dunk?", "Basketball", "Volleyball", "Tennis", "Golf"),
+        q("How often are the Summer Olympics held?", "Every 4 years", "Every year", "Every 2 years", "Every 10 years"),
+        q("How many keys does a standard piano have?", "88", "52", "64", "100"),
+        q("Which instrument has 4 strings and is played with a bow, tucked under the chin?", "Violin", "Cello", "Guitar", "Banjo"),
+        q("How many squares are on a chessboard?", "64", "32", "100", "81"),
+        q("In chess, which piece can only move diagonally?", "Bishop", "Rook", "Knight", "King"),
+        q("Which color do you get by mixing all colors of light?", "White", "Black", "Brown", "Gray"),
+        q("Who wrote \"Charlotte's Web\"?", "E. B. White", "Roald Dahl", "Dr. Seuss", "Beverly Cleary"),
+        q("Who wrote \"The Cat in the Hat\"?", "Dr. Seuss", "Roald Dahl", "Eric Carle", "Mo Willems"),
+        q("Who wrote \"Charlie and the Chocolate Factory\"?", "Roald Dahl", "Dr. Seuss", "E. B. White", "J. K. Rowling"),
+    )
+
+    /** License Plate Hunt: U.S. states, D.C., and Canadian provinces and territories. */
+    val plates = listOf(
+        "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida", "Georgia",
+        "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland",
+        "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey",
+        "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina",
+        "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
+        "Washington, D.C.",
+        "Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland & Labrador", "Nova Scotia", "Ontario",
+        "Prince Edward Island", "Quebec", "Saskatchewan", "Northwest Territories", "Nunavut", "Yukon",
+    )
+
+    /** Where U.S. plates end and Canadian ones begin in [plates]. */
+    const val FIRST_CANADIAN_PLATE = 51
+
+    /** Number of paint colours in Co-op Coloring. */
+    const val COLORING_COLORS = 10
+    const val COLORING_COLS = 24
+    const val COLORING_ROWS = 16
+
+    data class ColoringTemplate(val name: String, val emoji: String, val art: List<String>) {
+        /** Cells that are part of the outline. */
+        val outline: Set<Int> by lazy {
+            buildSet { art.forEachIndexed { r, row -> row.forEachIndexed { c, ch -> if (ch == '#') add(r * COLORING_COLS + c) } } }
+        }
+    }
+
+    /** Faint outlines to color in (24 × 16). The first is a blank page. */
+    val coloringTemplates = listOf(
+        ColoringTemplate("Blank page", "⬜", List(COLORING_ROWS) { ".".repeat(COLORING_COLS) }),
+        ColoringTemplate("Car", "🚗", listOf(
+            "........................",
+            "........................",
+            "........................",
+            ".......##########.......",
+            "......#....#.....#......",
+            ".....#.....#......#.....",
+            "....#......#.......#....",
+            ".###################....",
+            "#...................##..",
+            "#.....................#.",
+            "#.....................#.",
+            "#...####........####..#.",
+            ".####..##########..###..",
+            "....#..#........#..#....",
+            ".....##..........##.....",
+            "........................",
+        )),
+        ColoringTemplate("House", "🏠", listOf(
+            "...........##...........",
+            "..........#..#..........",
+            ".........#....#.........",
+            "........#......#........",
+            ".......#........#.......",
+            "......#..........#......",
+            ".....#............#.....",
+            "....################....",
+            ".....#............#.....",
+            ".....#.###....###.#.....",
+            ".....#.#.#....#.#.#.....",
+            ".....#.###....###.#.....",
+            ".....#.....##.....#.....",
+            ".....#.....##.....#.....",
+            ".....##############.....",
+            "........................",
+        )),
+        ColoringTemplate("Rocket", "🚀", listOf(
+            "...........##...........",
+            "..........#..#..........",
+            ".........#....#.........",
+            ".........#....#.........",
+            ".........#.##.#.........",
+            ".........#.##.#.........",
+            ".........#....#.........",
+            ".........#....#.........",
+            "........##....##........",
+            ".......#.#....#.#.......",
+            "......#..#....#..#......",
+            "......####....####......",
+            ".........######.........",
+            "..........#..#..........",
+            ".........#....#.........",
+            "........................",
+        )),
+        ColoringTemplate("Fish", "🐟", listOf(
+            "........................",
+            "........................",
+            "........................",
+            "..........#####.........",
+            "........##.....##.......",
+            "......##.........#....#.",
+            ".....#.............#.##.",
+            "....#...##..........#.#.",
+            "....#...##..........#.#.",
+            ".....#.............#.##.",
+            "......##.........#....#.",
+            "........##.....##.......",
+            "..........#####.........",
+            "........................",
+            "........................",
+            "........................",
+        )),
     )
 }

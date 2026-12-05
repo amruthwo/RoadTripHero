@@ -118,6 +118,8 @@ fun HqRoot(onLeaveHq: () -> Unit) {
             })
         },
         bottomBar = {
+          Column {
+            if (tab != HqTab.GAMES) HqJoinBanner(onOpenGames = { tab = HqTab.GAMES })
             NavigationBar {
                 NavigationBarItem(tab == HqTab.REMOTE, { tab = HqTab.REMOTE },
                     icon = { Icon(Icons.Filled.Movie, null) }, label = { Text("Remote") })
@@ -130,6 +132,7 @@ fun HqRoot(onLeaveHq: () -> Unit) {
                 NavigationBarItem(tab == HqTab.SETTINGS, { tab = HqTab.SETTINGS },
                     icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
             }
+          }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -247,6 +250,7 @@ private fun RemoteScreen(onOpenLibrary: () -> Unit) {
             }
         }
 
+        item { CarToolsCard() }
         item { TripCard() }
 
         item {
@@ -369,6 +373,7 @@ private fun LibraryScreen() {
             }
         }
         busy?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
+        if (path.isEmpty()) item { TripPrepCard() }
         if (path.isNotEmpty()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {

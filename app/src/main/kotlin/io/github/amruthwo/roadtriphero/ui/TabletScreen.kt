@@ -126,6 +126,8 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
     val state by Tablet.state.collectAsState()
     val config by Tablet.config.collectAsState()
     val welcome by Tablet.welcome.collectAsState()
+    val blocked by Tablet.blocked.collectAsState()
+    val notice by Tablet.notice.collectAsState()
     val role = config.role
 
     val player = remember { SyncedPlayer(context, Tablet::serverNowOrNull, Tablet::mediaBaseUrl) }
@@ -210,7 +212,11 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
         }
         when {
             !connected -> WaitingScreen("Looking for HQ…", "Connect to the phone's hotspot. ${Prefs.deviceName} will find HQ by itself.")
-            state.media == null -> WaitingScreen("Ready!", "Waiting for HQ to pick a show.\nThis tablet is ${config.name}.",
+            blocked -> WaitingScreen("Something else is on", "This one isn't for ${config.name}. Back soon!",
+                onGames = if (role.canStartGames) ({ pickingGame = true }) else null)
+            state.media == null -> WaitingScreen("Ready!",
+                if (state.channel.isNotEmpty()) "Pick a show of your own!\nThis tablet is ${config.name}."
+                else "Waiting for HQ to pick a show.\nThis tablet is ${config.name}.",
                 onGames = if (role.canStartGames) ({ pickingGame = true }) else null)
         }
 
@@ -222,7 +228,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
                 player = player,
                 playing = state.playing,
                 hasMedia = state.media != null && connected,
-                title = state.media?.title,
+                title = state.media?.title?.let { if (state.channel.isNotEmpty()) "⭐ $it" else it },
                 durationMs = state.media?.durationMs ?: 0,
                 onSettings = { showSettings = true },
                 onBrowse = { showBrowse = true },
@@ -241,6 +247,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
             pickingGame && connected && role.canStartGames -> GamePicker(
                 onPick = { Tablet.send(GameAction(GameActionType.OPEN, it)); pickingGame = false },
                 onClose = { pickingGame = false },
+                tally = game.tally,
             )
             inGame && connected && closedGame != "fin:${game.epoch}" -> GameScreen(
                 state = game, myId = me, mayRun = role.canStartGames, serverNowNs = Tablet::serverNowOrNull,
@@ -253,6 +260,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
 
         if (config.showSyncStats) SyncStats(player)
         if (showBrowse && connected) BrowsePanel(onClose = { showBrowse = false })
+        if (connected) NoticeOverlay(notice, activity)
     }
 
     if (showSettings) {

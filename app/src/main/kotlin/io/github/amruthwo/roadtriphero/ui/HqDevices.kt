@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -122,6 +123,7 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
 @Composable
 private fun DeviceCard(d: DeviceEntry) {
     var renaming by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     val cfg = d.config
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,13 +181,17 @@ private fun DeviceCard(d: DeviceEntry) {
                 value = cfg.volume, onValueChange = { v -> Hq.updateDevice(d.id) { it.copy(volume = v) } },
                 enabled = cfg.audioMode != AudioMode.MUTED,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Audio timing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { Hq.updateDevice(d.id) { it.copy(audioOffsetMs = it.audioOffsetMs - 10) } }) { Text("−10 ms") }
-                Text("${cfg.audioOffsetMs} ms", fontFamily = FontFamily.Monospace)
-                TextButton(onClick = { Hq.updateDevice(d.id) { it.copy(audioOffsetMs = it.audioOffsetMs + 10) } }) { Text("+10 ms") }
-            }
-            if (!d.online) {
+            HorizontalDivider()
+            DeviceWatchSection(d)
+            // Rarely needed: tucked away.
+            TextButton(onClick = { more = !more }) { Text(if (more) "Less" else "More settings") }
+            if (more) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Audio timing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { Hq.updateDevice(d.id) { it.copy(audioOffsetMs = it.audioOffsetMs - 10) } }) { Text("−10 ms") }
+                    Text("${cfg.audioOffsetMs} ms", fontFamily = FontFamily.Monospace)
+                    TextButton(onClick = { Hq.updateDevice(d.id) { it.copy(audioOffsetMs = it.audioOffsetMs + 10) } }) { Text("+10 ms") }
+                }
                 TextButton(onClick = { Hq.forgetDevice(d.id) }) { Text("Forget this tablet") }
             }
         }

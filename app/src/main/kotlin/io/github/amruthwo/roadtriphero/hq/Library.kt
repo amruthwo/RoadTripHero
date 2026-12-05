@@ -23,6 +23,8 @@ data class LibraryItem(
     val height: Int = 0,
     /** "" for top level, else e.g. "Movies/Pixar". */
     val folder: String = "",
+    /** Set once Trip Prep has converted it: the file it was made from ([uri] is then the converted copy). */
+    val originalUri: String? = null,
 ) {
     fun toMediaInfo() = MediaInfo(id = id, title = title, durationMs = durationMs, path = "/media/$id", folder = folder)
 }
