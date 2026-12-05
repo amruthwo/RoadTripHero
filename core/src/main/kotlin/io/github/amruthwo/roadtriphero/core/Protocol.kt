@@ -33,6 +33,8 @@ data class Hello(
     val model: String,
     val screenWidthDp: Int,
     val screenHeightDp: Int,
+    /** "android" for the app, "web" for the browser player (iPads etc.). */
+    val platform: String = "android",
 ) : Msg
 
 /** HQ -> tablet, reply to [Hello]. */

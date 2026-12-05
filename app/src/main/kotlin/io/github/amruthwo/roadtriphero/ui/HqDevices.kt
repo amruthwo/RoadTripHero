@@ -82,6 +82,7 @@ internal fun DevicesScreen() {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { CarWifiCard() }
+        item { BrowserCard() }
         item {
             Card {
                 Column(Modifier.padding(16.dp)) {
@@ -131,8 +132,9 @@ private fun DeviceCard(d: DeviceEntry) {
                 Column(Modifier.weight(1f)) {
                     Text(cfg.name, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        listOfNotNull(d.hello?.model, d.hello?.let { "Android API ${it.sdkInt}" },
-                            d.hello?.appVersionName?.let { "v$it" }, if (!d.online) "offline" else null).joinToString(" · "),
+                        listOfNotNull(d.hello?.model,
+                            d.hello?.takeIf { it.platform != "web" }?.let { "Android API ${it.sdkInt}" },
+                            d.hello?.takeIf { it.platform != "web" }?.appVersionName?.let { "v$it" }, if (!d.online) "offline" else null).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -262,6 +264,41 @@ private fun CarWifiCard() {
                         if (CarWifi.state.value is CarWifi.State.On) { CarWifi.stop(); CarWifi.start(context) }
                     })
                 }
+            }
+        }
+    }
+}
+
+/** The browser player's address on each network this phone is on (car Wi-Fi first). */
+private fun browserUrls(): List<String> = runCatching {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<java.net.Inet4Address>()
+        .map { it.hostAddress!! }
+        .sortedBy { if (it.startsWith("192.168.49.")) 0 else 1 }
+        .map { "http://$it:${io.github.amruthwo.roadtriphero.core.Ports.MEDIA}" }
+}.getOrDefault(emptyList())
+
+@Composable
+internal fun BrowserCard() {
+    val wifi by CarWifi.state.collectAsState()
+    val urls = remember(wifi) { browserUrls() }
+    var showQr by remember { mutableStateOf(false) }
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("iPads & other browsers", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "No app needed: join the car Wi-Fi, then open this address in Safari. Tap Share → Add to Home Screen " +
+                    "to get a Road Trip Hero icon that opens straight to the player next time.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (urls.isEmpty()) {
+                Text("Not on any network yet. Start the car Wi-Fi above.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text(urls.joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
+                if (showQr) QrCode(urls.first(), Modifier.size(220.dp).align(Alignment.CenterHorizontally))
             }
         }
     }

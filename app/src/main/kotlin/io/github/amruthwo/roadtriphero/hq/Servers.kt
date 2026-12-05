@@ -3,6 +3,7 @@ package io.github.amruthwo.roadtriphero.hq
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import android.util.Log
 import io.github.amruthwo.roadtriphero.BuildConfig
 import io.github.amruthwo.roadtriphero.Prefs
@@ -17,6 +18,8 @@ import io.github.amruthwo.roadtriphero.core.Welcome
 import io.github.amruthwo.roadtriphero.core.Wire
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -26,9 +29,96 @@ import java.io.OutputStreamWriter
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 private const val TAG = "RTH-HQ"
+
+/** A bidirectional stream of protocol lines: a plain TCP socket (app) or a WebSocket (browser). */
+interface Transport {
+    val remoteAddress: String?
+    /** Next message text, or null when the peer closed. */
+    fun receive(): String?
+    fun send(text: String)
+    fun close()
+}
+
+/** The Android app's transport: one JSON message per line over TCP. */
+class LineTransport(private val socket: Socket) : Transport {
+    private val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+    private val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
+    override val remoteAddress: String? = socket.inetAddress?.hostAddress
+    override fun receive(): String? = reader.readLine()
+    override fun send(text: String) = synchronized(writer) { writer.write(text); writer.write("\n"); writer.flush() }
+    override fun close() { runCatching { socket.close() } }
+}
+
+/** Minimal RFC 6455 WebSocket (server side, text frames) for the browser player. */
+class WebSocketTransport(private val socket: Socket, private val input: InputStream) : Transport {
+    private val out: OutputStream = socket.getOutputStream()
+    override val remoteAddress: String? = socket.inetAddress?.hostAddress
+
+    override fun receive(): String? {
+        val message = ByteArrayOutputStream()
+        while (true) {
+            val b0 = input.read()
+            if (b0 < 0) return null
+            val b1 = readByte()
+            val fin = b0 and 0x80 != 0
+            val opcode = b0 and 0x0f
+            var len = (b1 and 0x7f).toLong()
+            if (len == 126L) len = ((readByte() shl 8) or readByte()).toLong()
+            else if (len == 127L) { len = 0; repeat(8) { len = (len shl 8) or readByte().toLong() } }
+            if (len > 1_000_000) return null
+            val mask = if (b1 and 0x80 != 0) ByteArray(4) { readByte().toByte() } else null
+            val payload = ByteArray(len.toInt())
+            var off = 0
+            while (off < payload.size) {
+                val n = input.read(payload, off, payload.size - off)
+                if (n < 0) throw EOFException()
+                off += n
+            }
+            if (mask != null) for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+            when (opcode) {
+                0x8 -> { runCatching { frame(0x8, ByteArray(0)) }; return null } // close
+                0x9 -> frame(0xA, payload) // ping -> pong
+                0xA -> {} // pong
+                0x0, 0x1, 0x2 -> {
+                    message.write(payload)
+                    if (fin) return message.toString("UTF-8")
+                }
+            }
+        }
+    }
+
+    private fun readByte(): Int {
+        val b = input.read()
+        if (b < 0) throw EOFException()
+        return b
+    }
+
+    override fun send(text: String) = frame(0x1, text.toByteArray(Charsets.UTF_8))
+
+    private fun frame(opcode: Int, payload: ByteArray) = synchronized(out) {
+        out.write(0x80 or opcode)
+        when {
+            payload.size < 126 -> out.write(payload.size)
+            payload.size < 65536 -> { out.write(126); out.write(payload.size shr 8); out.write(payload.size and 0xff) }
+            else -> { out.write(127); for (i in 7 downTo 0) out.write(((payload.size.toLong() shr (8 * i)) and 0xff).toInt()) }
+        }
+        out.write(payload)
+        out.flush()
+    }
+
+    override fun close() { runCatching { socket.close() } }
+
+    companion object {
+        fun acceptKey(key: String): String = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-1").digest((key.trim() + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
+            Base64.NO_WRAP,
+        )
+    }
+}
 
 /** Accepts tablets on the control port. One thread per tablet; a car has a handful. */
 class ControlServer {
@@ -43,7 +133,7 @@ class ControlServer {
                     val socket = ss.accept()
                     socket.tcpNoDelay = true
                     socket.soTimeout = 15_000 // tablets ping every second; silence means gone
-                    thread(name = "rth-client", isDaemon = true) { ClientSession(socket).run() }
+                    thread(name = "rth-client", isDaemon = true) { ClientSession(LineTransport(socket)).run() }
                 }
             } catch (e: Exception) {
                 Log.i(TAG, "control server stopped: $e")
@@ -57,31 +147,24 @@ class ControlServer {
     }
 }
 
-class ClientSession(private val socket: Socket) {
-    private val out = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
-    val remoteAddress: String? = socket.inetAddress?.hostAddress
+class ClientSession(private val transport: Transport) {
+    val remoteAddress: String? get() = transport.remoteAddress
     private var deviceId: String? = null
 
     fun send(msg: Msg) {
-        val line = Wire.encode(msg)
         try {
-            synchronized(out) {
-                out.write(line)
-                out.write("\n")
-                out.flush()
-            }
+            transport.send(Wire.encode(msg))
         } catch (e: Exception) {
             close()
         }
     }
 
-    fun close() = runCatching { socket.close() }
+    fun close() = transport.close()
 
     fun run() {
         try {
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
             while (true) {
-                val line = reader.readLine() ?: break
+                val line = transport.receive() ?: break
                 val recvNs = Hq.now()
                 when (val msg = Wire.decode(line)) {
                     is Ping -> send(Pong(msg.seq, msg.clientSendNs, recvNs, Hq.now()))
@@ -89,7 +172,8 @@ class ClientSession(private val socket: Socket) {
                         deviceId = msg.deviceId
                         val cfg = Hq.onHello(this, msg)
                         send(Welcome(hqName = Prefs.deviceName, hqVersionCode = BuildConfig.VERSION_CODE,
-                            hqVersionName = BuildConfig.VERSION_NAME, config = cfg, carWifi = CarWifi.activeCredentials()))
+                            hqVersionName = BuildConfig.VERSION_NAME, config = cfg,
+                            carWifi = CarWifi.activeCredentials().takeIf { msg.platform == "android" }))
                         send(Hq.catalog.value)
                         send(Hq.state.value)
                     }
@@ -108,8 +192,12 @@ class ClientSession(private val socket: Socket) {
 }
 
 /**
- * Minimal HTTP/1.1 file server for video (with Range support, which ExoPlayer needs for seeking)
- * and for HQ's own APK, so tablets can update from the phone with no internet.
+ * Minimal HTTP/1.1 server on the media port:
+ *  - /media/{id}  video, with Range support (players need it for seeking)
+ *  - /thumb/{id}  JPEG thumbnail
+ *  - /apk         HQ's own APK, so tablets can update with no internet
+ *  - /ws          WebSocket for the browser player
+ *  - everything else: the browser player's files (app assets under web/)
  */
 class MediaServer(private val context: Context) {
     @Volatile private var server: ServerSocket? = null
@@ -131,9 +219,15 @@ class MediaServer(private val context: Context) {
 
     fun stop() = runCatching { server?.close() }
 
-    private class Source(val length: Long, val mime: String, val open: () -> InputStream)
+    private class Source(val length: Long, val mime: String, val cache: Boolean = false, val open: () -> InputStream)
 
-    private fun bytesSource(bytes: ByteArray, mime: String) = Source(bytes.size.toLong(), mime) { bytes.inputStream() }
+    private fun bytesSource(bytes: ByteArray, mime: String, cache: Boolean = false) =
+        Source(bytes.size.toLong(), mime, cache) { bytes.inputStream() }
+
+    private val webTypes = mapOf(
+        "html" to "text/html; charset=utf-8", "js" to "text/javascript; charset=utf-8", "css" to "text/css; charset=utf-8",
+        "png" to "image/png", "svg" to "image/svg+xml", "webmanifest" to "application/manifest+json", "json" to "application/json",
+    )
 
     private fun resolve(path: String): Source? {
         if (path == "/apk") {
@@ -143,9 +237,9 @@ class MediaServer(private val context: Context) {
         if (path.startsWith("/thumb/")) {
             val item = Hq.libraryItem(path.removePrefix("/thumb/")) ?: return null
             val bmp = Library.thumbnail(context, item) ?: return null
-            val out = java.io.ByteArrayOutputStream()
+            val out = ByteArrayOutputStream()
             bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
-            return bytesSource(out.toByteArray(), "image/jpeg")
+            return bytesSource(out.toByteArray(), "image/jpeg", cache = true)
         }
         if (path.startsWith("/media/")) {
             val item = Hq.libraryItem(path.removePrefix("/media/")) ?: return null
@@ -155,13 +249,17 @@ class MediaServer(private val context: Context) {
             if (len <= 0) return null
             return Source(len, cr.getType(uri) ?: "video/mp4") { cr.openInputStream(uri)!! }
         }
-        return null
+        // Browser player files.
+        val name = if (path == "/" || path.isEmpty()) "index.html" else path.removePrefix("/")
+        if (name.contains("..")) return null
+        val bytes = runCatching { context.assets.open("web/$name").use { it.readBytes() } }.getOrNull() ?: return null
+        return bytesSource(bytes, webTypes[name.substringAfterLast('.')] ?: "application/octet-stream")
     }
 
-    private fun handle(socket: Socket): Unit = socket.use { s ->
+    private fun handle(socket: Socket) {
         try {
-            s.soTimeout = 30_000
-            val input = s.getInputStream()
+            socket.soTimeout = 30_000
+            val input = socket.getInputStream()
             val requestLine = readLine(input) ?: return
             val headers = mutableMapOf<String, String>()
             while (true) {
@@ -173,7 +271,19 @@ class MediaServer(private val context: Context) {
             val parts = requestLine.split(' ')
             val method = parts.getOrNull(0) ?: return
             val path = parts.getOrNull(1)?.substringBefore('?') ?: return
-            val out = s.getOutputStream()
+            val out = socket.getOutputStream()
+
+            if (path == "/ws" && headers["upgrade"].equals("websocket", ignoreCase = true)) {
+                val key = headers["sec-websocket-key"] ?: return respond(out, "400 Bad Request")
+                out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                    "Sec-WebSocket-Accept: ${WebSocketTransport.acceptKey(key)}\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                out.flush()
+                socket.tcpNoDelay = true
+                socket.soTimeout = 15_000
+                ClientSession(WebSocketTransport(socket, input)).run()
+                return
+            }
+
             if (method != "GET" && method != "HEAD") return respond(out, "405 Method Not Allowed")
             val src = resolve(path) ?: return respond(out, "404 Not Found")
 
@@ -201,6 +311,7 @@ class MediaServer(private val context: Context) {
                 append("Content-Type: ${src.mime}\r\n")
                 append("Content-Length: $count\r\n")
                 append("Accept-Ranges: bytes\r\n")
+                append(if (src.cache) "Cache-Control: max-age=86400\r\n" else "Cache-Control: no-cache\r\n")
                 if (partial) append("Content-Range: bytes $start-$end/${src.length}\r\n")
                 append("Connection: close\r\n\r\n")
             }
@@ -220,6 +331,8 @@ class MediaServer(private val context: Context) {
             out.flush()
         } catch (e: Exception) {
             // Clients routinely abort range requests when seeking; not an error.
+        } finally {
+            runCatching { socket.close() }
         }
     }
 

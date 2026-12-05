@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Road Trip Hero</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RTH">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<video id="video" playsinline webkit-playsinline preload="auto"></video>
+
+<div id="waiting" class="screen gradient">
+  <div class="logo-card"><img src="/logo.png" alt="Road Trip Hero"></div>
+  <h1 id="waiting-title">Looking for HQ…</h1>
+  <p id="waiting-sub">Join the car Wi-Fi. This page finds HQ by itself.</p>
+</div>
+
+<div id="tap-to-start" class="screen gradient hidden">
+  <div class="logo-card"><img src="/logo.png" alt="Road Trip Hero"></div>
+  <button id="start-btn" class="big-pill">Tap to start</button>
+  <p class="hint">Browsers need one tap before they can play sound.</p>
+</div>
+
+<div id="controls" class="overlay hidden">
+  <div class="top-left" id="title"></div>
+  <div class="top-right">
+    <button id="bookmark-btn" class="round purple hidden" aria-label="Bookmark this spot"></button>
+    <button id="browse-btn" class="round teal hidden" aria-label="Videos"></button>
+  </div>
+  <div class="center-row" id="buttons"></div>
+  <div class="bottom-row hidden" id="seek-row">
+    <span id="pos">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0">
+    <span id="dur">0:00</span>
+  </div>
+</div>
+
+<div id="lock" class="overlay hidden">
+  <button id="lock-btn" aria-label="Hold to unlock"></button>
+  <div id="slider-wrap" class="hidden">
+    <input type="range" id="unlock-slider" min="0" max="100" value="0">
+    <span>Slide to unlock</span>
+  </div>
+</div>
+
+<div id="browse" class="panel hidden">
+  <div class="tabs">
+    <button data-tab="0" class="tab yellow">Up next</button>
+    <button data-tab="1" class="tab teal">All videos</button>
+    <button data-tab="2" class="tab purple">Bookmarks</button>
+    <span class="spacer"></span>
+    <button id="browse-close" class="round white" aria-label="Close"></button>
+  </div>
+  <div id="browse-body"></div>
+</div>
+
+<div id="stats" class="hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>
