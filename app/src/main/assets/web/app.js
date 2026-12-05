@@ -173,8 +173,8 @@ function connect() {
       case 'pong': clock.add(m.clientSendNs, m.serverRecvNs, m.serverSendNs, t3); break;
       case 'welcome': connected = true; applyConfig(m.config); render(); break;
       case 'config': applyConfig(m.config); render(); break;
-      case 'catalog': catalog = m; renderBrowse(); render(); break;
-      case 'state': if (m.epoch > lastEpoch) { lastEpoch = m.epoch; setState(m); render(); } break;
+      case 'catalog': dlog(`catalog ${ev.data.length} bytes`); catalog = m; renderBrowse(); render(); break;
+      case 'state': dlog(`state epoch=${m.epoch} playing=${m.playing} media=${m.media ? m.media.title.slice(0, 30) : '-'}`); if (m.epoch > lastEpoch) { lastEpoch = m.epoch; setState(m); render(); } break;
     }
   };
   ws.onclose = () => {

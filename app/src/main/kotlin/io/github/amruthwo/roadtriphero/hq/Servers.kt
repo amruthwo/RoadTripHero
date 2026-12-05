@@ -154,13 +154,19 @@ class ClientSession(private val transport: Transport) {
 
     // Each client gets its own sender thread: callers (often the main thread) never touch the network,
     // and one slow device can't hold up the others.
-    private val outbox = java.util.concurrent.LinkedBlockingQueue<Msg>()
+    private val outbox = java.util.concurrent.LinkedBlockingQueue<Pair<Msg, Long>>()
     @Volatile private var closed = false
     private val sender = thread(name = "rth-send", isDaemon = true) {
         try {
             while (!closed) {
-                val msg = outbox.take()
+                val (msg, queuedAt) = outbox.take()
+                val startNs = System.nanoTime()
                 transport.send(Wire.encode(msg))
+                val waitedMs = (startNs - queuedAt) / 1_000_000
+                val sendMs = (System.nanoTime() - startNs) / 1_000_000
+                if (waitedMs > 300 || sendMs > 300) {
+                    Log.i(TAG, "slow send to ${deviceId?.take(6)}: ${msg::class.simpleName} queued ${waitedMs} ms, write ${sendMs} ms, ${outbox.size} behind it")
+                }
             }
         } catch (e: InterruptedException) {
             // closing
@@ -171,7 +177,7 @@ class ClientSession(private val transport: Transport) {
     }
 
     fun send(msg: Msg) {
-        if (!closed) outbox.offer(msg)
+        if (!closed) outbox.offer(msg to System.nanoTime())
     }
 
     fun close() {
