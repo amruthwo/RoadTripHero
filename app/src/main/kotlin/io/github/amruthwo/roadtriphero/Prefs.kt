@@ -4,6 +4,7 @@ package io.github.amruthwo.roadtriphero
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import io.github.amruthwo.roadtriphero.core.Bookmark
 import io.github.amruthwo.roadtriphero.core.DeviceConfig
 import io.github.amruthwo.roadtriphero.core.FriendlyNames
 import io.github.amruthwo.roadtriphero.core.Wire
@@ -63,6 +64,49 @@ object Prefs {
             runCatching { Wire.json.decodeFromString(librarySer, it) }.getOrNull()
         } ?: emptyList()
         set(v) = sp.edit { putString("library", Wire.json.encodeToString(librarySer, v)) }
+
+    private val bookmarksSer = ListSerializer(Bookmark.serializer())
+    private val idsSer = ListSerializer(String.serializer())
+
+    var playlist: List<String>
+        get() = sp.getString("playlist", null)?.let { runCatching { Wire.json.decodeFromString(idsSer, it) }.getOrNull() } ?: emptyList()
+        set(v) = sp.edit { putString("playlist", Wire.json.encodeToString(idsSer, v)) }
+
+    var playlistIndex: Int
+        get() = sp.getInt("playlistIndex", -1)
+        set(v) = sp.edit { putInt("playlistIndex", v) }
+
+    var bookmarks: List<Bookmark>
+        get() = sp.getString("bookmarks", null)?.let { runCatching { Wire.json.decodeFromString(bookmarksSer, it) }.getOrNull() } ?: emptyList()
+        set(v) = sp.edit { putString("bookmarks", Wire.json.encodeToString(bookmarksSer, v)) }
+
+    /** Last (media id, position) so HQ can pick up where it left off. */
+    var resume: Pair<String?, Long>
+        get() = sp.getString("resumeId", null) to sp.getLong("resumePos", 0)
+        set(v) = sp.edit { putString("resumeId", v.first); putLong("resumePos", v.second) }
+
+    /** The car Wi-Fi password. Generated once and kept, so tablets remember the network. */
+    val carWifiPassphrase: String
+        get() = sp.getString("carWifiPass", null) ?: run {
+            val alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+            val rnd = java.security.SecureRandom()
+            val p = (1..12).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
+            sp.edit { putString("carWifiPass", p) }
+            p
+        }
+
+    var carWifiAutoStart: Boolean
+        get() = sp.getBoolean("carWifiAuto", true)
+        set(v) = sp.edit { putBoolean("carWifiAuto", v) }
+
+    var carWifi5Ghz: Boolean
+        get() = sp.getBoolean("carWifi5Ghz", false)
+        set(v) = sp.edit { putBoolean("carWifi5Ghz", v) }
+
+    // --- Tablet: the car Wi-Fi this tablet has already saved ---
+    var savedCarWifi: String?
+        get() = sp.getString("savedCarWifi", null)
+        set(v) = sp.edit { putString("savedCarWifi", v) }
 
     var masterVolume: Float
         get() = sp.getFloat("masterVolume", 0.7f)

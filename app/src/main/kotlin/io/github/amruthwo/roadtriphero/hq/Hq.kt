@@ -3,6 +3,8 @@ package io.github.amruthwo.roadtriphero.hq
 
 import android.os.SystemClock
 import io.github.amruthwo.roadtriphero.Prefs
+import io.github.amruthwo.roadtriphero.core.Bookmark
+import io.github.amruthwo.roadtriphero.core.Catalog
 import io.github.amruthwo.roadtriphero.core.Command
 import io.github.amruthwo.roadtriphero.core.CommandAction
 import io.github.amruthwo.roadtriphero.core.ConfigUpdate
@@ -15,7 +17,11 @@ import io.github.amruthwo.roadtriphero.core.Status
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import java.text.DateFormat
+import java.util.Date
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 data class DeviceEntry(
     val id: String,
@@ -28,12 +34,14 @@ data class DeviceEntry(
 )
 
 /**
- * HQ's brain: the authoritative playback state, the library, and the connected devices.
- * Thread-safe; called from the UI and from client socket threads.
+ * HQ's brain: the authoritative playback state, the library, playlist and bookmarks,
+ * and the connected devices. Thread-safe; called from the UI and from client socket threads.
  */
 object Hq {
     /** How far in the future a start is scheduled, so every device can be parked and ready. */
     private const val START_LEAD_MS = 1_500L
+    /** Extra lead when switching videos: tablets must open the new file first. */
+    private const val NEW_MEDIA_LEAD_MS = 1_000L
     /** A device that is still buffering this long after a start is "slow" and gets waited for. */
     private const val BUFFER_GRACE_MS = 2_500L
 
@@ -49,13 +57,21 @@ object Hq {
     private val _library = MutableStateFlow<List<LibraryItem>>(emptyList())
     val library: StateFlow<List<LibraryItem>> = _library
 
+    private val _catalog = MutableStateFlow(Catalog())
+    /** Library, playlist and bookmarks as sent to tablets. */
+    val catalog: StateFlow<Catalog> = _catalog
+
     val masterVolume = MutableStateFlow(0.7f)
     val hqPlaysAudio = MutableStateFlow(false)
     val hqAudioOffsetMs = MutableStateFlow(0)
     val waitForSlowest = MutableStateFlow(true)
     val showSyncStats = MutableStateFlow(false)
 
+    private var playlist = mutableListOf<String>()
+    private var currentIndex = -1
+    private var bookmarks = mutableListOf<Bookmark>()
     private var loaded = false
+    private var lastSavedResume = Pair<String?, Long>(null, -1)
 
     fun load(): Unit = synchronized(lock) {
         if (loaded) return
@@ -67,6 +83,17 @@ object Hq {
         hqAudioOffsetMs.value = Prefs.hqAudioOffsetMs
         waitForSlowest.value = Prefs.waitForSlowest
         showSyncStats.value = Prefs.showSyncStats
+        val ids = _library.value.map { it.id }.toSet()
+        playlist = Prefs.playlist.filter { it in ids }.toMutableList()
+        currentIndex = Prefs.playlistIndex.takeIf { it in playlist.indices } ?: -1
+        bookmarks = Prefs.bookmarks.filter { it.mediaId in ids }.toMutableList()
+        // Pick up where we left off (e.g. after the phone restarted at a gas station), paused.
+        val (resumeId, resumePos) = Prefs.resume
+        libraryItem(resumeId)?.let { item ->
+            _state.value = PlaybackState(media = item.toMediaInfo(), playing = false,
+                anchorServerNs = now(), anchorPositionMs = resumePos)
+        }
+        rebuildCatalog()
     }
 
     fun now(): Long = SystemClock.elapsedRealtimeNanos()
@@ -80,15 +107,41 @@ object Hq {
             transform(cur).copy(epoch = cur.epoch + 1).also { _state.value = it }
         }
         broadcast(s)
+        if (!s.playing) saveResume(force = true)
     }
 
-    fun select(item: LibraryItem, startMs: Long = 0, autoplay: Boolean = true) = publish {
+    private fun start(item: LibraryItem, startMs: Long) = publish {
         PlaybackState(
             media = item.toMediaInfo(),
-            playing = autoplay,
-            anchorServerNs = now() + if (autoplay) START_LEAD_MS * 1_000_000 + 1_000_000_000 else 0,
+            playing = true,
+            anchorServerNs = now() + (START_LEAD_MS + NEW_MEDIA_LEAD_MS) * 1_000_000,
             anchorPositionMs = startMs,
         )
+    }
+
+    /** Play a library item now. It goes into the playlist right after the current entry. */
+    fun select(item: LibraryItem, startMs: Long = 0) {
+        synchronized(lock) {
+            val cur = playlist.getOrNull(currentIndex)
+            if (cur == item.id) {
+                // Already the current entry.
+            } else {
+                currentIndex = if (currentIndex in playlist.indices) currentIndex + 1 else playlist.size
+                playlist.add(currentIndex, item.id)
+            }
+            rebuildCatalog()
+        }
+        start(item, startMs)
+    }
+
+    fun playIndex(index: Int) {
+        val item = synchronized(lock) {
+            val id = playlist.getOrNull(index) ?: return
+            currentIndex = index
+            rebuildCatalog()
+            libraryItem(id)
+        } ?: return
+        start(item, 0)
     }
 
     fun play() = publish { s ->
@@ -112,17 +165,14 @@ object Hq {
 
     fun skipBy(deltaMs: Long) = seek(position() + deltaMs)
 
+    fun hasNext(): Boolean = synchronized(lock) { currentIndex + 1 in playlist.indices }
+
     fun next() {
-        val lib = _library.value
-        val i = lib.indexOfFirst { it.id == _state.value.media?.id }
-        if (i >= 0 && i + 1 < lib.size) select(lib[i + 1]) else pause()
+        if (hasNext()) playIndex(currentIndex + 1) else pause()
     }
 
     fun previous() {
-        if (position() > 5_000) { seek(0); return }
-        val lib = _library.value
-        val i = lib.indexOfFirst { it.id == _state.value.media?.id }
-        if (i > 0) select(lib[i - 1]) else seek(0)
+        if (position() > 5_000 || currentIndex <= 0) seek(0) else playIndex(currentIndex - 1)
     }
 
     /** Called ~4x/second by HqService: handles end-of-video and resuming after waiting. */
@@ -138,21 +188,121 @@ object Hq {
             val stillWaiting = s.waitingFor.filter { id -> devs[id]?.let { it.online && it.status?.buffering == true } == true }
             if (stillWaiting.isEmpty()) play()
         }
+        saveResume(force = false)
     }
 
-    // ---------------------------------------------------------------- library
+    private fun saveResume(force: Boolean) {
+        val s = _state.value
+        val id = s.media?.id
+        val pos = s.positionAt(now())
+        if (force || id != lastSavedResume.first || abs(pos - lastSavedResume.second) > 10_000) {
+            lastSavedResume = id to pos
+            Prefs.resume = id to pos
+        }
+    }
+
+    // ---------------------------------------------------------------- library & playlist
 
     fun addToLibrary(items: List<LibraryItem>) {
         _library.update { cur -> cur + items.filter { n -> cur.none { it.id == n.id } } }
         Prefs.library = _library.value
+        synchronized(lock) { rebuildCatalog() }
     }
 
     fun removeFromLibrary(id: String) {
         _library.update { cur -> cur.filterNot { it.id == id } }
         Prefs.library = _library.value
+        synchronized(lock) {
+            val cur = playlist.getOrNull(currentIndex)
+            val curIdx = currentIndex
+            val before = playlist.take(curIdx.coerceAtLeast(0)).count { it == id }
+            playlist.removeAll { it == id }
+            currentIndex = if (cur == id || cur == null) -1 else curIdx - before
+            bookmarks.removeAll { it.mediaId == id }
+            rebuildCatalog()
+        }
     }
 
-    fun libraryItem(id: String): LibraryItem? = _library.value.firstOrNull { it.id == id }
+    fun libraryItem(id: String?): LibraryItem? = id?.let { i -> _library.value.firstOrNull { it.id == i } }
+
+    fun queueAdd(mediaId: String) = synchronized(lock) {
+        if (libraryItem(mediaId) == null) return@synchronized
+        playlist.add(mediaId)
+        rebuildCatalog()
+    }
+
+    fun queueRemove(index: Int) = synchronized(lock) {
+        if (index !in playlist.indices || index == currentIndex) return@synchronized
+        playlist.removeAt(index)
+        if (index < currentIndex) currentIndex--
+        rebuildCatalog()
+    }
+
+    fun queueMove(from: Int, to: Int) = synchronized(lock) {
+        if (from !in playlist.indices || to !in playlist.indices || from == to) return@synchronized
+        val id = playlist.removeAt(from)
+        playlist.add(to, id)
+        currentIndex = when {
+            currentIndex == from -> to
+            from < currentIndex && to >= currentIndex -> currentIndex - 1
+            from > currentIndex && to <= currentIndex -> currentIndex + 1
+            else -> currentIndex
+        }
+        rebuildCatalog()
+    }
+
+    fun clearUpNext() = synchronized(lock) {
+        playlist = playlist.take(currentIndex + 1).toMutableList()
+        rebuildCatalog()
+    }
+
+    // ---------------------------------------------------------------- bookmarks
+
+    fun addBookmark(label: String? = null) {
+        val s = _state.value
+        val media = s.media ?: return
+        val b = Bookmark(
+            id = UUID.randomUUID().toString().take(8),
+            mediaId = media.id, mediaTitle = media.title, positionMs = s.positionAt(now()),
+            label = label?.takeIf { it.isNotBlank() } ?: ("Bookmark · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())),
+            createdAtMs = System.currentTimeMillis(),
+        )
+        synchronized(lock) {
+            bookmarks.add(0, b)
+            rebuildCatalog()
+        }
+    }
+
+    fun goToBookmark(id: String) {
+        val b = synchronized(lock) { bookmarks.firstOrNull { it.id == id } } ?: return
+        if (_state.value.media?.id == b.mediaId) {
+            seek(b.positionMs)
+            if (!_state.value.playing) play()
+        } else {
+            libraryItem(b.mediaId)?.let { select(it, b.positionMs) }
+        }
+    }
+
+    fun deleteBookmark(id: String) = synchronized(lock) {
+        bookmarks.removeAll { it.id == id }
+        rebuildCatalog()
+    }
+
+    /** Call with [lock] held. */
+    private fun rebuildCatalog() {
+        val c = Catalog(
+            library = _library.value.map { it.toMediaInfo() },
+            playlist = playlist.toList(),
+            currentIndex = currentIndex,
+            bookmarks = bookmarks.toList(),
+        )
+        if (c == _catalog.value) return
+        _catalog.value = c
+        Prefs.playlist = c.playlist
+        Prefs.playlistIndex = c.currentIndex
+        Prefs.bookmarks = c.bookmarks
+        broadcast(c)
+    }
 
     // ---------------------------------------------------------------- devices
 
@@ -196,7 +346,14 @@ object Hq {
             CommandAction.SEEK -> cmd.positionMs?.let { seek(it) }
             CommandAction.NEXT -> next()
             CommandAction.PREVIOUS -> previous()
-            CommandAction.SELECT -> cmd.mediaId?.let(::libraryItem)?.let { select(it) }
+            CommandAction.SELECT -> libraryItem(cmd.mediaId)?.let { select(it) }
+            CommandAction.PLAY_INDEX -> cmd.index?.let(::playIndex)
+            CommandAction.QUEUE_ADD -> cmd.mediaId?.let(::queueAdd)
+            CommandAction.QUEUE_REMOVE -> cmd.index?.let(::queueRemove)
+            CommandAction.QUEUE_MOVE -> if (cmd.index != null && cmd.toIndex != null) queueMove(cmd.index!!, cmd.toIndex!!)
+            CommandAction.BOOKMARK_ADD -> addBookmark(devices.value[deviceId]?.config?.name?.let { "$it's bookmark" })
+            CommandAction.BOOKMARK_GOTO -> cmd.bookmarkId?.let(::goToBookmark)
+            CommandAction.BOOKMARK_DELETE -> cmd.bookmarkId?.let(::deleteBookmark)
         }
     }
 
@@ -239,6 +396,8 @@ object Hq {
     private fun broadcast(msg: Msg) {
         for (s in sessions.values) s.send(msg)
     }
+
+    val onlineCount: Int get() = sessions.size
 
     fun disconnectAll() {
         sessions.values.forEach { it.close() }

@@ -138,3 +138,36 @@ class RoleTest {
         assertTrue(FriendlyNames.forId("abc").contains(' '))
     }
 }
+
+class CatalogTest {
+    @Test
+    fun `catalog round trips and only navigators manage the playlist`() {
+        val c = Catalog(
+            library = listOf(MediaInfo("a", "A", 1000, "/media/a")),
+            playlist = listOf("a", "a"), currentIndex = 1,
+            bookmarks = listOf(Bookmark("b1", "a", "A", 500, "Gas stop", 0)),
+        )
+        assertEquals(c, Wire.decode(Wire.encode(c)))
+        assertTrue(Role.NAVIGATOR.allows(CommandAction.QUEUE_MOVE))
+        assertFalse(Role.PASSENGER.allows(CommandAction.BOOKMARK_ADD))
+    }
+}
+
+class DriftSmoothnessTest {
+    @Test
+    fun `a steady 40 ms error is fixed with exactly two speed changes`() {
+        val d = DriftController()
+        var err = 40.0
+        var speed = 1.0
+        var changes = 0
+        for (step in 0 until 100) {
+            err += (speed - 1.0) * 100 // 100 ms per step
+            when (val a = d.update(err, 0, step * 100L)) {
+                is DriftController.Action.SetSpeed -> { speed = a.speed.toDouble(); changes++ }
+                else -> {}
+            }
+        }
+        assertEquals(2, changes)
+        assertTrue(abs(err) < 10, "final error $err")
+    }
+}

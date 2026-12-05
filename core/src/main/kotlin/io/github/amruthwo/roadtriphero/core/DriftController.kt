@@ -6,23 +6,25 @@ import kotlin.math.abs
 /**
  * Decides how to correct a player that is out of step with where HQ says it should be.
  *
- * Small errors are fixed by nudging playback speed (pitch-corrected by the player, so it
- * is inaudible at a few percent). Large errors are fixed with a seek. Because seeks on slow
+ * Small errors are fixed by nudging playback speed (pitch-corrected, so it is inaudible at
+ * a few percent). Large errors are fixed with a seek. Because seeks on slow
  * devices land late, we learn how late they land and aim ahead by that much.
  *
  * Targets: devices playing aloud in the same car must stay within ~20 ms of each other or
  * the audio sounds like an echo.
  */
 class DriftController(
-    /** Within this, leave speed alone. */
-    private val deadbandMs: Double = 8.0,
-    /** Start correcting once error exceeds this (hysteresis above the deadband). */
+    /** Stop correcting once the error is back within this. */
+    private val deadbandMs: Double = 5.0,
+    /** Start correcting once the error exceeds this (hysteresis above the deadband). */
     private val engageMs: Double = 15.0,
+    /** Above this, use the faster correction rate; drop back below [fastExitMs]. */
+    private val fastEnterMs: Double = 120.0,
+    private val fastExitMs: Double = 60.0,
+    private val gentleDelta: Double = 0.015,
+    private val fastDelta: Double = 0.04,
     /** Beyond this, seek instead of changing speed. */
     private val seekThresholdMs: Double = 400.0,
-    /** Speed correction aims to close the gap in about this long. */
-    private val convergeSeconds: Double = 2.5,
-    private val maxSpeedDelta: Double = 0.05,
     /** After a seek, ignore errors this long while the decoder settles. */
     private val seekSettleMs: Long = 1500,
 ) {
@@ -36,10 +38,12 @@ class DriftController(
     var seekLatencyMs: Double = 250.0
         private set
 
-    private var correcting = false
+    // Every speed change costs a little audio smoothness, so we use a few fixed rates and
+    // change them as rarely as possible: at most "start correcting", "go faster", "stop".
+    private var direction = 0 // -1 slowing down, +1 speeding up, 0 normal
+    private var fast = false
     private var currentSpeed = 1.0f
     private var lastSeekAtMs = Long.MIN_VALUE / 2
-    private var lastSeekTargetMs = 0L
     private var pendingSeekLearn = false
 
     /**
@@ -48,8 +52,7 @@ class DriftController(
      * @param nowMs a monotonic clock for settle timing.
      */
     fun update(errorMs: Double, expectedMs: Long, nowMs: Long): Action {
-        val sinceSeek = nowMs - lastSeekAtMs
-        if (sinceSeek < seekSettleMs) return Action.None
+        if (nowMs - lastSeekAtMs < seekSettleMs) return Action.None
 
         if (pendingSeekLearn) {
             // Positive error after the settle window means we overshot the aim; negative means we were still late.
@@ -61,21 +64,27 @@ class DriftController(
         if (mag > seekThresholdMs) {
             lastSeekAtMs = nowMs
             pendingSeekLearn = true
-            correcting = false
+            direction = 0
+            fast = false
             currentSpeed = 1.0f
-            lastSeekTargetMs = expectedMs + seekLatencyMs.toLong()
-            return Action.Seek(lastSeekTargetMs)
+            return Action.Seek(expectedMs + seekLatencyMs.toLong())
         }
 
-        if (!correcting && mag > engageMs) correcting = true
-        if (correcting && mag < deadbandMs) correcting = false
+        val wanted = if (errorMs > 0) -1 else 1 // ahead -> slow down
+        if (direction == 0) {
+            if (mag > engageMs) { direction = wanted; fast = mag > fastEnterMs }
+        } else if (mag < deadbandMs || wanted != direction) {
+            // Close enough, or overshot: back to normal speed.
+            direction = 0
+            fast = false
+        } else if (fast && mag < fastExitMs) {
+            fast = false
+        } else if (!fast && mag > fastEnterMs) {
+            fast = true
+        }
 
-        val target = if (correcting) {
-            val delta = (-errorMs / 1000.0 / convergeSeconds).coerceIn(-maxSpeedDelta, maxSpeedDelta)
-            // Quantize so we don't hammer the audio pipeline with tiny speed changes.
-            (Math.round((1.0 + delta) * 400.0) / 400.0).toFloat()
-        } else 1.0f
-
+        val target = if (direction == 0) 1.0f
+        else (1.0 + direction * if (fast) fastDelta else gentleDelta).toFloat()
         return if (target != currentSpeed) {
             currentSpeed = target
             Action.SetSpeed(target)
@@ -84,7 +93,8 @@ class DriftController(
 
     /** Call when playback is (re)started or the media changes, so stale correction state is dropped. */
     fun reset(nowMs: Long, settle: Boolean = true) {
-        correcting = false
+        direction = 0
+        fast = false
         currentSpeed = 1.0f
         pendingSeekLearn = false
         lastSeekAtMs = if (settle) nowMs else Long.MIN_VALUE / 2

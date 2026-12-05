@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Lock
@@ -158,11 +160,14 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
     ScreenPinning(activity, enabled = role.touchLocked)
 
     var showSettings by remember { mutableStateOf(false) }
+    var showBrowse by remember { mutableStateOf(false) }
+    LaunchedEffect(role) { if (!role.canBrowse) showBrowse = false }
     var carSeatUnlocked by remember { mutableStateOf(false) }
     LaunchedEffect(role) { carSeatUnlocked = false }
     val locked = role.touchLocked && !carSeatUnlocked
 
-    BackHandler(enabled = true) { /* Back never leaves the player; settings has the exit. */ }
+    // Back closes the browser; it never leaves the player (settings has the exit).
+    BackHandler(enabled = true) { showBrowse = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val connected = conn == Tablet.Conn.CONNECTED
@@ -196,12 +201,14 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
                 title = state.media?.title,
                 durationMs = state.media?.durationMs ?: 0,
                 onSettings = { showSettings = true },
+                onBrowse = { showBrowse = true },
                 onIdle = { if (role.touchLocked) carSeatUnlocked = false },
                 alwaysVisible = !connected || state.media == null,
             )
         }
 
         if (config.showSyncStats) SyncStats(player)
+        if (showBrowse && connected) BrowsePanel(onClose = { showBrowse = false })
     }
 
     if (showSettings) {
@@ -279,6 +286,7 @@ private fun KidControls(
     title: String?,
     durationMs: Long,
     onSettings: () -> Unit,
+    onBrowse: () -> Unit,
     onIdle: () -> Unit,
     alwaysVisible: Boolean,
 ) {
@@ -299,12 +307,25 @@ private fun KidControls(
     ) {
         AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(if (hasMedia) Color.Black.copy(alpha = 0.45f) else Color.Transparent)) {
-                // Settings, top-right, small: for grown-ups.
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(16.dp).size(48.dp).clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.2f)).clickable { onSettings() },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (role.canBrowse && hasMedia) {
+                        KidButton(Icons.Filled.BookmarkAdd, "Bookmark this spot", Kid.Purple, 56.dp) {
+                            touch(); Tablet.send(Command(CommandAction.BOOKMARK_ADD))
+                        }
+                    }
+                    if (role.canBrowse) {
+                        KidButton(Icons.AutoMirrored.Filled.List, "Videos", Kid.Teal, 56.dp) { onBrowse() }
+                    }
+                    // Settings: small and plain, for grown-ups.
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { onSettings() },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
+                }
 
                 if (hasMedia) {
                     title?.let {

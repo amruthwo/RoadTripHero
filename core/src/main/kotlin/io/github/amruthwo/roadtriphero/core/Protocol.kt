@@ -43,7 +43,12 @@ data class Welcome(
     val hqVersionCode: Int,
     val hqVersionName: String,
     val config: DeviceConfig,
+    /** HQ's own car Wi-Fi network, so the tablet can join it automatically next time. */
+    val carWifi: WifiCredentials? = null,
 ) : Msg
+
+@Serializable
+data class WifiCredentials(val ssid: String, val passphrase: String)
 
 /** Per-device settings, owned by HQ and pushed to the tablet whenever they change. */
 @Serializable
@@ -98,11 +103,50 @@ data class MediaInfo(
 )
 
 @Serializable
-enum class CommandAction { PLAY, PAUSE, SEEK, NEXT, PREVIOUS, SELECT }
+enum class CommandAction {
+    PLAY, PAUSE, SEEK, NEXT, PREVIOUS,
+    /** Play [Command.mediaId] now (from the library). */
+    SELECT,
+    /** Jump to playlist entry [Command.index]. */
+    PLAY_INDEX,
+    QUEUE_ADD, QUEUE_REMOVE, QUEUE_MOVE,
+    BOOKMARK_ADD, BOOKMARK_GOTO, BOOKMARK_DELETE,
+}
 
 /** Tablet -> HQ request. HQ checks the sender's role and may ignore it. */
 @Serializable @SerialName("command")
-data class Command(val action: CommandAction, val positionMs: Long? = null, val mediaId: String? = null) : Msg
+data class Command(
+    val action: CommandAction,
+    val positionMs: Long? = null,
+    val mediaId: String? = null,
+    val index: Int? = null,
+    val toIndex: Int? = null,
+    val bookmarkId: String? = null,
+) : Msg
+
+@Serializable
+data class Bookmark(
+    val id: String,
+    val mediaId: String,
+    val mediaTitle: String,
+    val positionMs: Long,
+    val label: String,
+    val createdAtMs: Long,
+)
+
+/**
+ * HQ -> all: what can be played. Sent on connect and whenever it changes.
+ * Thumbnails are at "/thumb/{id}" on the media server.
+ */
+@Serializable @SerialName("catalog")
+data class Catalog(
+    val library: List<MediaInfo> = emptyList(),
+    /** Playlist ("Up next"), as media ids, in order. */
+    val playlist: List<String> = emptyList(),
+    /** Index in [playlist] of what's playing now, or -1. */
+    val currentIndex: Int = -1,
+    val bookmarks: List<Bookmark> = emptyList(),
+) : Msg
 
 /** Tablet -> HQ health report, sent about once a second. */
 @Serializable @SerialName("status")

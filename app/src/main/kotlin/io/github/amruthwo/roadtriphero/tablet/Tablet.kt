@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import io.github.amruthwo.roadtriphero.BuildConfig
 import io.github.amruthwo.roadtriphero.Prefs
+import io.github.amruthwo.roadtriphero.core.Catalog
 import io.github.amruthwo.roadtriphero.core.ClockSync
 import io.github.amruthwo.roadtriphero.core.ConfigUpdate
 import io.github.amruthwo.roadtriphero.core.DeviceConfig
@@ -65,6 +66,9 @@ object Tablet {
     private val _config = MutableStateFlow(DeviceConfig(name = ""))
     val config: StateFlow<DeviceConfig> = _config
 
+    private val _catalog = MutableStateFlow(Catalog())
+    val catalog: StateFlow<Catalog> = _catalog
+
     private val _welcome = MutableStateFlow<Welcome?>(null)
     val welcome: StateFlow<Welcome?> = _welcome
 
@@ -80,6 +84,8 @@ object Tablet {
     @Volatile private var outbox: Channel<() -> Msg>? = null
 
     fun serverNowOrNull(): Long? = if (clock.isReady) clock.toServer(SystemClock.elapsedRealtimeNanos()) else null
+
+    fun thumbUrl(mediaId: String): String? = mediaBaseUrl()?.let { "$it/thumb/$mediaId" }
 
     fun mediaBaseUrl(): String? = _host.value?.takeIf { _conn.value == Conn.CONNECTED }?.let { "http://$it:${Ports.MEDIA}" }
 
@@ -223,8 +229,10 @@ object Tablet {
                         lastEpoch = msg.epoch
                         _state.value = msg
                     }
+                    is Catalog -> _catalog.value = msg
                     is Welcome -> {
                         _welcome.value = msg
+                        msg.carWifi?.let { CarWifiJoin.remember(context, it) }
                         _config.value = msg.config
                         Prefs.lastHqHost = host
                         _host.value = host

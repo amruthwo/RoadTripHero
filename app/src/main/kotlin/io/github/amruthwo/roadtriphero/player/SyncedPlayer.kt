@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import io.github.amruthwo.roadtriphero.Prefs
@@ -37,7 +38,12 @@ class SyncedPlayer(
     private val baseUrl: () -> String?,
     private val learnStartLatency: Boolean = true,
 ) {
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
+    val exo: ExoPlayer = ExoPlayer.Builder(
+        context,
+        // Let the platform AudioTrack time-stretch: speed changes are then seamless instead of
+        // flushing ExoPlayer's audio pipeline (which can crackle).
+        DefaultRenderersFactory(context).setEnableAudioTrackPlaybackParams(true),
+    )
         .setLoadControl(
             DefaultLoadControl.Builder()
                 // Buffer generously: Wi-Fi in a car hiccups, and the files are local to HQ anyway.

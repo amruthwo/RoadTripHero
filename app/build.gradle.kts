@@ -24,6 +24,14 @@ android {
     // Release signing comes from environment variables (set by CI from GitHub secrets).
     // Without them, release builds fall back to the debug key so local builds still work.
     signingConfigs {
+        // Shared debug key (committed on purpose; not secret) so local and CI debug builds
+        // can be installed over each other.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             val ks = System.getenv("RTH_KEYSTORE_PATH")
             if (ks != null) {
@@ -78,5 +86,7 @@ dependencies {
     implementation(libs.compose.material.icons.extended)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.media3.session)
+    implementation(libs.zxing.core)
     debugImplementation(libs.compose.ui.tooling)
 }

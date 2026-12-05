@@ -89,7 +89,8 @@ class ClientSession(private val socket: Socket) {
                         deviceId = msg.deviceId
                         val cfg = Hq.onHello(this, msg)
                         send(Welcome(hqName = Prefs.deviceName, hqVersionCode = BuildConfig.VERSION_CODE,
-                            hqVersionName = BuildConfig.VERSION_NAME, config = cfg))
+                            hqVersionName = BuildConfig.VERSION_NAME, config = cfg, carWifi = CarWifi.activeCredentials()))
+                        send(Hq.catalog.value)
                         send(Hq.state.value)
                     }
                     is Status -> deviceId?.let { Hq.onStatus(it, msg) }
@@ -132,10 +133,19 @@ class MediaServer(private val context: Context) {
 
     private class Source(val length: Long, val mime: String, val open: () -> InputStream)
 
+    private fun bytesSource(bytes: ByteArray, mime: String) = Source(bytes.size.toLong(), mime) { bytes.inputStream() }
+
     private fun resolve(path: String): Source? {
         if (path == "/apk") {
             val f = File(context.applicationInfo.sourceDir)
             return Source(f.length(), "application/vnd.android.package-archive") { FileInputStream(f) }
+        }
+        if (path.startsWith("/thumb/")) {
+            val item = Hq.libraryItem(path.removePrefix("/thumb/")) ?: return null
+            val bmp = Library.thumbnail(context, item) ?: return null
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+            return bytesSource(out.toByteArray(), "image/jpeg")
         }
         if (path.startsWith("/media/")) {
             val item = Hq.libraryItem(path.removePrefix("/media/")) ?: return null

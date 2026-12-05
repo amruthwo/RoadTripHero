@@ -23,7 +23,9 @@ enum class Role(
     fun allows(action: CommandAction): Boolean = when (action) {
         CommandAction.PLAY, CommandAction.PAUSE -> canPlayPause
         CommandAction.SEEK, CommandAction.NEXT, CommandAction.PREVIOUS -> canSeek
-        CommandAction.SELECT -> canBrowse
+        CommandAction.SELECT, CommandAction.PLAY_INDEX,
+        CommandAction.QUEUE_ADD, CommandAction.QUEUE_REMOVE, CommandAction.QUEUE_MOVE,
+        CommandAction.BOOKMARK_ADD, CommandAction.BOOKMARK_GOTO, CommandAction.BOOKMARK_DELETE -> canBrowse
     }
 }
 
