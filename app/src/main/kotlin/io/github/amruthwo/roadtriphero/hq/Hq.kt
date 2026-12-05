@@ -9,7 +9,9 @@ import io.github.amruthwo.roadtriphero.core.Command
 import io.github.amruthwo.roadtriphero.core.CommandAction
 import io.github.amruthwo.roadtriphero.core.ConfigUpdate
 import io.github.amruthwo.roadtriphero.core.DeviceConfig
+import io.github.amruthwo.roadtriphero.core.Folders
 import io.github.amruthwo.roadtriphero.core.FriendlyNames
+import io.github.amruthwo.roadtriphero.core.NaturalOrder
 import io.github.amruthwo.roadtriphero.core.Hello
 import io.github.amruthwo.roadtriphero.core.Msg
 import io.github.amruthwo.roadtriphero.core.PlaybackState
@@ -203,24 +205,41 @@ object Hq {
 
     // ---------------------------------------------------------------- library & playlist
 
+    private val libraryOrder = compareBy<LibraryItem, String>(NaturalOrder) { it.folder }.thenBy(NaturalOrder) { it.title }
+
     fun addToLibrary(items: List<LibraryItem>) {
-        _library.update { cur -> cur + items.filter { n -> cur.none { it.id == n.id } } }
+        _library.update { cur -> (cur + items.filter { n -> cur.none { it.id == n.id } }).sortedWith(libraryOrder) }
         Prefs.library = _library.value
         synchronized(lock) { rebuildCatalog() }
     }
 
-    fun removeFromLibrary(id: String) {
-        _library.update { cur -> cur.filterNot { it.id == id } }
+    fun removeFromLibrary(id: String) = removeIds(setOf(id))
+
+    /** Removes a folder and everything under it from the library (the files stay on the phone). */
+    fun removeFolder(path: String) {
+        val ids = _library.value.filter { Folders.isInside(it.folder, path) }.map { it.id }.toSet()
+        Prefs.libraryRoots = Prefs.libraryRoots.filterNot { Folders.isInside(it.name, path) }
+        removeIds(ids)
+    }
+
+    private fun removeIds(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        _library.update { cur -> cur.filterNot { it.id in ids } }
         Prefs.library = _library.value
         synchronized(lock) {
             val cur = playlist.getOrNull(currentIndex)
-            val curIdx = currentIndex
-            val before = playlist.take(curIdx.coerceAtLeast(0)).count { it == id }
-            playlist.removeAll { it == id }
-            currentIndex = if (cur == id || cur == null) -1 else curIdx - before
-            bookmarks.removeAll { it.mediaId == id }
+            val removedBefore = playlist.take(currentIndex.coerceAtLeast(0)).count { it in ids }
+            playlist.removeAll { it in ids }
+            currentIndex = if (cur == null || cur in ids) -1 else currentIndex - removedBefore
+            bookmarks.removeAll { it.mediaId in ids }
             rebuildCatalog()
         }
+    }
+
+    /** Adds every video in a folder (and its subfolders), in library order, to the end of Up next. */
+    fun queueAddFolder(path: String) = synchronized(lock) {
+        _library.value.filter { Folders.isInside(it.folder, path) }.forEach { playlist.add(it.id) }
+        rebuildCatalog()
     }
 
     fun libraryItem(id: String?): LibraryItem? = id?.let { i -> _library.value.firstOrNull { it.id == i } }
@@ -349,6 +368,7 @@ object Hq {
             CommandAction.SELECT -> libraryItem(cmd.mediaId)?.let { select(it) }
             CommandAction.PLAY_INDEX -> cmd.index?.let(::playIndex)
             CommandAction.QUEUE_ADD -> cmd.mediaId?.let(::queueAdd)
+            CommandAction.QUEUE_ADD_FOLDER -> cmd.folder?.let(::queueAddFolder)
             CommandAction.QUEUE_REMOVE -> cmd.index?.let(::queueRemove)
             CommandAction.QUEUE_MOVE -> if (cmd.index != null && cmd.toIndex != null) queueMove(cmd.index!!, cmd.toIndex!!)
             CommandAction.BOOKMARK_ADD -> addBookmark(devices.value[deviceId]?.config?.name?.let { "$it's bookmark" })

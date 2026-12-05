@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.roadtriphero.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.Image as LogoImage
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.height
+import io.github.amruthwo.roadtriphero.Prefs
+import io.github.amruthwo.roadtriphero.R
+import io.github.amruthwo.roadtriphero.core.FolderEntry
+import io.github.amruthwo.roadtriphero.core.Folders
+import io.github.amruthwo.roadtriphero.hq.FolderImport
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -93,7 +107,15 @@ private enum class HqTab(val label: String) { REMOTE("Remote"), LIBRARY("Library
 fun HqRoot(onLeaveHq: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(HqTab.REMOTE) }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Road Trip Hero · " + tab.label) }) },
+        topBar = {
+            TopAppBar(title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LogoImage(painterResource(R.drawable.rth_logo), "Road Trip Hero", Modifier.height(40.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(tab.label)
+                }
+            })
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == HqTab.REMOTE, { tab = HqTab.REMOTE },
@@ -289,30 +311,94 @@ private fun LibraryScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val library by Hq.library.collectAsState()
+    val catalog by Hq.catalog.collectAsState()
     val state by Hq.state.collectAsState()
-    var adding by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        adding = true
+    var path by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var confirmRemove by remember { mutableStateOf<FolderEntry?>(null) }
+    val byId = library.associateBy { it.id }
+    val (folders, videos) = Folders.list(catalog.library, path)
+    // If the folder we're in was removed, go back up to one that still exists.
+    LaunchedEffect(catalog.library, path) {
+        if (path.isNotEmpty() && catalog.library.none { Folders.isInside(it.folder, path) }) path = Folders.parent(path)
+    }
+    BackHandler(enabled = path.isNotEmpty()) { path = Folders.parent(path) }
+
+    fun runImport(label: String, block: suspend () -> Int) {
+        busy = label
         scope.launch {
-            val items = withContext(Dispatchers.IO) { uris.mapNotNull { Library.fromUri(context, it) } }
-            Hq.addToLibrary(items)
-            adding = false
+            val n = withContext(Dispatchers.IO) { runCatching { block() }.getOrDefault(0) }
+            busy = if (n == 0) "No new videos found." else null
+            if (n == 0) { delay(2500); busy = null }
         }
     }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) runImport("Adding videos…") {
+            val items = uris.mapNotNull { Library.fromUri(context, it) }
+            Hq.addToLibrary(items)
+            items.size
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runImport("Looking for videos…") {
+            FolderImport.add(context, uri) { n -> busy = "Adding videos… $n found" }
+        }
+    }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            SectionHeader(if (adding) "Adding…" else "${library.size} videos") {
-                OutlinedButton(onClick = { picker.launch(arrayOf("video/*")) }) {
-                    Icon(Icons.Filled.Add, null)
-                    Text(" Add videos")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { folderPicker.launch(null) }, enabled = busy == null) {
+                    Icon(Icons.Filled.CreateNewFolder, null); Text(" Add folder")
+                }
+                OutlinedButton(onClick = { filePicker.launch(arrayOf("video/*")) }, enabled = busy == null) {
+                    Icon(Icons.Filled.Add, null); Text(" Add videos")
+                }
+                Spacer(Modifier.weight(1f))
+                if (Prefs.libraryRoots.isNotEmpty()) {
+                    IconButton(onClick = {
+                        runImport("Checking folders for new videos…") { FolderImport.refreshAll(context) { n -> busy = "Adding videos… $n found" } }
+                    }, enabled = busy == null) { Icon(Icons.Filled.Refresh, "Check folders for new videos") }
+                }
+            }
+        }
+        busy?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
+        if (path.isNotEmpty()) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { path = Folders.parent(path) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up one folder") }
+                    Text(path.replace("/", " › "), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { Hq.queueAddFolder(path) }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add this folder to Up next") }
                 }
             }
         }
         if (library.isEmpty()) {
-            item { Text("Add videos stored on this phone. Tap one to play it now, or + to add it to Up next.", style = MaterialTheme.typography.bodyMedium) }
+            item {
+                Text("Add a folder of videos (subfolders are kept), or pick single videos. Tap a video to play it now, " +
+                    "or + to add it (or a whole folder) to Up next.", style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        items(library, key = { it.id }) { item ->
+        items(folders, key = { "f:" + it.path }) { f ->
+            Card(onClick = { path = f.path }) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = 112.dp, height = 63.dp).clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Folder, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${f.videoCount} video${if (f.videoCount == 1) "" else "s"} · ${formatTime(f.totalDurationMs)}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { Hq.queueAddFolder(f.path) }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add folder to Up next") }
+                    IconButton(onClick = { confirmRemove = f }) { Icon(Icons.Filled.Delete, "Remove folder from library") }
+                }
+            }
+        }
+        items(videos, key = { it.id }) { m ->
+            val item = byId[m.id] ?: return@items
             Card(onClick = { Hq.select(item) }) {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Thumbnail(item, Modifier.size(width = 112.dp, height = 63.dp))
@@ -327,5 +413,15 @@ private fun LibraryScreen() {
                 }
             }
         }
+    }
+
+    confirmRemove?.let { f ->
+        AlertDialog(
+            onDismissRequest = { confirmRemove = null },
+            title = { Text("Remove \"${f.name}\"?") },
+            text = { Text("${f.videoCount} video${if (f.videoCount == 1) "" else "s"} will be removed from the library. The files stay on this phone.") },
+            confirmButton = { TextButton(onClick = { Hq.removeFolder(f.path); confirmRemove = null }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+        )
     }
 }

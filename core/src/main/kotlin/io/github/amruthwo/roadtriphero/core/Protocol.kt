@@ -100,6 +100,8 @@ data class MediaInfo(
     val durationMs: Long,
     /** Path on HQ's media HTTP server, e.g. "/media/abc123". */
     val path: String,
+    /** Library folder, "" for top level, else e.g. "Movies/Pixar". */
+    val folder: String = "",
 )
 
 @Serializable
@@ -110,6 +112,8 @@ enum class CommandAction {
     /** Jump to playlist entry [Command.index]. */
     PLAY_INDEX,
     QUEUE_ADD, QUEUE_REMOVE, QUEUE_MOVE,
+    /** Add every video in [Command.folder] (and its subfolders) to the end of Up next. */
+    QUEUE_ADD_FOLDER,
     BOOKMARK_ADD, BOOKMARK_GOTO, BOOKMARK_DELETE,
 }
 
@@ -122,6 +126,7 @@ data class Command(
     val index: Int? = null,
     val toIndex: Int? = null,
     val bookmarkId: String? = null,
+    val folder: String? = null,
 ) : Msg
 
 @Serializable

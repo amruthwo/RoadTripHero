@@ -9,6 +9,7 @@ import io.github.amruthwo.roadtriphero.core.DeviceConfig
 import io.github.amruthwo.roadtriphero.core.FriendlyNames
 import io.github.amruthwo.roadtriphero.core.Wire
 import io.github.amruthwo.roadtriphero.hq.LibraryItem
+import io.github.amruthwo.roadtriphero.hq.LibraryRoot
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -52,6 +53,11 @@ object Prefs {
     // --- HQ ---
     private val devicesSer = MapSerializer(String.serializer(), DeviceConfig.serializer())
     private val librarySer = ListSerializer(LibraryItem.serializer())
+    private val rootsSer = ListSerializer(LibraryRoot.serializer())
+
+    var libraryRoots: List<LibraryRoot>
+        get() = sp.getString("libraryRoots", null)?.let { runCatching { Wire.json.decodeFromString(rootsSer, it) }.getOrNull() } ?: emptyList()
+        set(v) = sp.edit { putString("libraryRoots", Wire.json.encodeToString(rootsSer, v)) }
 
     var knownDevices: Map<String, DeviceConfig>
         get() = sp.getString("knownDevices", null)?.let {
@@ -85,15 +91,27 @@ object Prefs {
         get() = sp.getString("resumeId", null) to sp.getLong("resumePos", 0)
         set(v) = sp.edit { putString("resumeId", v.first); putLong("resumePos", v.second) }
 
-    /** The car Wi-Fi password. Generated once and kept, so tablets remember the network. */
+    /**
+     * The car Wi-Fi password: three easy words, e.g. "purple-taco-rocket". Generated once and
+     * kept, so tablets remember the network.
+     */
     val carWifiPassphrase: String
-        get() = sp.getString("carWifiPass", null) ?: run {
-            val alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+        get() = sp.getString("carWifiWords", null) ?: run {
+            val words = listOf(
+                "apple", "banana", "bear", "blue", "cactus", "candy", "cloud", "comet", "cookie", "corn",
+                "daisy", "dino", "dragon", "duck", "frog", "giant", "grape", "green", "happy", "jelly",
+                "kite", "koala", "lemon", "lion", "llama", "mango", "maple", "melon", "moon", "otter",
+                "panda", "peach", "pickle", "pizza", "planet", "puppy", "purple", "rainbow", "robot", "rocket",
+                "sunny", "taco", "tiger", "toast", "tulip", "turtle", "waffle", "whale", "yellow", "zebra",
+            )
             val rnd = java.security.SecureRandom()
-            val p = (1..12).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
-            sp.edit { putString("carWifiPass", p) }
+            val p = (1..3).map { words[rnd.nextInt(words.size)] }.joinToString("-")
+            sp.edit { putString("carWifiWords", p) }
             p
         }
+
+    /** Pick new words (tablets that are connected get the new password automatically). */
+    fun newCarWifiPassphrase() = sp.edit { remove("carWifiWords") }
 
     var carWifiAutoStart: Boolean
         get() = sp.getBoolean("carWifiAuto", true)

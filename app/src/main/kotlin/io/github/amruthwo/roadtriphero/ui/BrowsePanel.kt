@@ -28,7 +28,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -42,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.amruthwo.roadtriphero.core.Command
 import io.github.amruthwo.roadtriphero.core.CommandAction
+import io.github.amruthwo.roadtriphero.core.FolderEntry
+import io.github.amruthwo.roadtriphero.core.Folders
 import io.github.amruthwo.roadtriphero.core.MediaInfo
 import io.github.amruthwo.roadtriphero.tablet.Tablet
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +112,7 @@ private enum class BrowseTab(val label: String, val color: Color) {
 fun BrowsePanel(onClose: () -> Unit) {
     val catalog by Tablet.catalog.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
+    var folderPath by remember { mutableStateOf("") }
     val byId = catalog.library.associateBy { it.id }
     fun send(c: Command) = Tablet.send(c)
 
@@ -159,13 +165,32 @@ fun BrowsePanel(onClose: () -> Unit) {
             }
             BrowseTab.ALL -> {
                 if (catalog.library.isEmpty()) EmptyText("No videos on HQ yet.")
+                val (folders, videos) = Folders.list(catalog.library, folderPath)
+                if (folderPath.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+                        RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { folderPath = Folders.parent(folderPath) }
+                        Spacer(Modifier.width(16.dp))
+                        Text(Folders.name(folderPath), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            Modifier.clip(RoundedCornerShape(28.dp)).background(Kid.Teal)
+                                .clickable { send(Command(CommandAction.QUEUE_ADD_FOLDER, folder = folderPath)) }
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, tint = Kid.Ink)
+                            Text("  Add all to Up next", color = Kid.Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(220.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
-                    items(catalog.library, key = { it.id }) { m -> VideoTile(m, onPlay = {
+                    items(folders, key = { "f:" + it.path }) { f -> FolderTile(f, onOpen = { folderPath = f.path }) }
+                    items(videos, key = { it.id }) { m -> VideoTile(m, onPlay = {
                         send(Command(CommandAction.SELECT, mediaId = m.id)); onClose()
                     }, onQueue = { send(Command(CommandAction.QUEUE_ADD, mediaId = m.id)) }) }
                 }
@@ -198,6 +223,18 @@ fun BrowsePanel(onClose: () -> Unit) {
 @Composable
 private fun EmptyText(text: String) {
     Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 20.sp, modifier = Modifier.padding(24.dp))
+}
+
+@Composable
+private fun FolderTile(f: FolderEntry, onOpen: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.06f)).clickable(onClick = onOpen).padding(8.dp)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Kid.Purple.copy(alpha = 0.35f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Folder, null, tint = Kid.Yellow, modifier = Modifier.size(72.dp)) }
+        Text(f.name, color = Color.White, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text("${f.videoCount} video${if (f.videoCount == 1) "" else "s"}", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+    }
 }
 
 @Composable

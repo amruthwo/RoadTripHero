@@ -171,3 +171,30 @@ class DriftSmoothnessTest {
         assertTrue(abs(err) < 10, "final error $err")
     }
 }
+
+class FoldersTest {
+    private fun m(id: String, folder: String, title: String = id) = MediaInfo(id, title, 1000, "/media/$id", folder)
+
+    @Test
+    fun `natural order puts episode 2 before episode 10`() {
+        val names = listOf("Episode 10", "episode 2", "Episode 1", "Bonus")
+        assertEquals(listOf("Bonus", "Episode 1", "episode 2", "Episode 10"), names.sortedWith(NaturalOrder))
+    }
+
+    @Test
+    fun `lists subfolders and videos and collects whole folders`() {
+        val lib = listOf(
+            m("a", ""), m("b", "Shows"), m("c", "Shows/Bluey", "Ep 10"), m("d", "Shows/Bluey", "Ep 2"),
+            m("e", "Shows/Bluey Extras"), m("f", "Movies"),
+        )
+        val (folders, vids) = Folders.list(lib, "")
+        assertEquals(listOf("Movies", "Shows"), folders.map { it.name })
+        assertEquals(4, folders.first { it.name == "Shows" }.videoCount)
+        assertEquals(listOf("a"), vids.map { it.id })
+        val (sub, _) = Folders.list(lib, "Shows")
+        assertEquals(listOf("Bluey", "Bluey Extras"), sub.map { it.name })
+        // "Shows/Bluey" must not swallow "Shows/Bluey Extras"; episodes in natural order.
+        assertEquals(listOf("d", "c"), Folders.allIn(lib, "Shows/Bluey").map { it.id })
+        assertEquals("Shows", Folders.parent("Shows/Bluey"))
+    }
+}
