@@ -45,19 +45,30 @@ const ROLES = {
 
 // ------------------------------------------------------------------ clock sync (mirror core/ClockSync.kt)
 class ClockSync {
+  // Phones on Wi-Fi power saving (iPhones especially) give very uneven round trips, so: trust only the
+  // fastest exchanges from the last ~2 minutes, and once settled, move the estimate slowly (a few ms per
+  // sample) so one odd reading can't yank playback around. A big, lasting change still gets through.
   constructor() { this.reset(); }
-  reset() { this.samples = []; this.offset = 0; this.bestRtt = Infinity; this.count = 0; }
+  reset() { this.samples = []; this.offset = 0; this.bestRtt = Infinity; this.count = 0; this.farCount = 0; }
   get ready() { return this.count >= 5; }
   add(t0, t1, t2, t3) {
     const rtt = (t3 - t0) - (t2 - t1);
     if (rtt < 0) return;
     this.samples.push({ o: ((t1 - t0) + (t2 - t3)) / 2, r: rtt });
-    if (this.samples.length > 40) this.samples.shift();
+    if (this.samples.length > 120) this.samples.shift();
     this.count++;
-    const sorted = [...this.samples].sort((a, b) => a.r - b.r);
-    const keep = sorted.slice(0, Math.max(1, Math.floor(sorted.length / 4))).map((x) => x.o).sort((a, b) => a - b);
-    this.offset = keep[Math.floor(keep.length / 2)];
-    this.bestRtt = sorted[0].r;
+    const minRtt = Math.min(...this.samples.map((x) => x.r));
+    const good = this.samples.filter((x) => x.r <= minRtt * 1.5 + 2e6).map((x) => x.o).sort((a, b) => a - b);
+    const target = good[Math.floor(good.length / 2)];
+    this.bestRtt = minRtt;
+    if (this.count <= 20) { this.offset = target; return; }
+    const diff = target - this.offset;
+    if (Math.abs(diff) > 100e6) {
+      if (++this.farCount >= 5) { this.offset = target; this.farCount = 0; } // really moved
+      return;
+    }
+    this.farCount = 0;
+    this.offset += Math.max(-3e6, Math.min(3e6, diff));
   }
   toServer(localNs) { return localNs + this.offset; }
 }
@@ -67,12 +78,14 @@ class ClockSync {
 // the app's: a wider deadband, rate changes at most every 2 s, and seeks only when far out (> 1 s).
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const IOS_SEEK_MS = 70, IOS_SEEK_GAP_MS = 4000;
+// iOS playback slips ~150 ms between 1 s and 2 s after play(), so judge a start only once it has settled.
+const LEARN_AFTER_MS = IS_IOS ? 3000 : 1000;
 const ENGAGE_MS = 40, RELEASE_MS = 10, FAST_MS = 150, SEEK_MS = 1000, MIN_RATE_GAP_MS = 2000;
 class DriftController {
   constructor() { this.seekLatencyMs = Number(localStorage.rthSeekLatency || 300); this.reset(-1e12, false); }
   reset(nowMs, settle) { this.direction = 0; this.fast = false; this.speed = 1; this.pendingLearn = false; this.lastSeekAt = settle ? nowMs : -1e12; this.lastRateAt = -1e12; }
   update(err, expected, nowMs) {
-    if (nowMs - this.lastSeekAt < 2000) return null;
+    if (nowMs - this.lastSeekAt < LEARN_AFTER_MS + 500) return null;
     if (this.pendingLearn) {
       this.pendingLearn = false;
       if (Math.abs(err) < SEEK_MS) { this.seekLatencyMs = Math.min(3000, Math.max(0, this.seekLatencyMs - 0.6 * err)); localStorage.rthSeekLatency = String(this.seekLatencyMs); }
@@ -142,7 +155,7 @@ function connect() {
     lastEpoch = -1;
     send({ t: 'hello', protocol: 1, deviceId, name: localStorage.rthName || '', appVersionCode: 0, appVersionName: 'web',
       sdkInt: 0, model: deviceModel(), screenWidthDp: innerWidth, screenHeightDp: innerHeight, platform: 'web' });
-    const ping = () => { send({ t: 'ping', seq: seq++, clientSendNs: nowNs() }); pinger = setTimeout(ping, seq < 20 ? 100 : 1000); };
+    const ping = () => { send({ t: 'ping', seq: seq++, clientSendNs: nowNs() }); pinger = setTimeout(ping, seq < 20 ? 100 : 500); };
     ping();
     reporter = setInterval(() => send({
       t: 'status', batteryPercent: -1, charging: false, positionMs: Math.round(video.currentTime * 1000),
@@ -190,12 +203,44 @@ function setState(s) {
   state = s;
   if (!old || old.playing !== s.playing || old.anchorServerNs !== s.anchorServerNs || old.anchorPositionMs !== s.anchorPositionMs ||
       (old.media && old.media.id) !== (s.media && s.media.id)) {
-    clearTimeout(startTimer); scheduledAnchor = null; learnAt = null; errEma = null;
+    clearTimeout(startTimer); clearTimeout(resyncTimer); resync = null; scheduledAnchor = null; learnAt = null; errEma = null;
     drift.reset(performance.now(), false);
   }
 }
 
 // ------------------------------------------------------------------ playback loop
+// iOS resync: pause, seek to where playback will be a moment from now, then press play at that moment
+// (minus the learned start latency). iOS resumes unpredictably after a plain seek, but play() is steady.
+let resync = null, resyncTimer = null;
+function beginResync(nowServer) {
+  clearTimeout(resyncTimer);
+  const at = nowServer + 1600e6;
+  resync = { at, armed: false, since: performance.now() };
+  video.pause();
+  setRate(1);
+  video.currentTime = Math.max(0, positionAt(state, at) - (config.audioOffsetMs || 0)) / 1000;
+}
+function stepResync(nowServer) {
+  if (!resync || resync.armed) return;
+  if (video.seeking || video.readyState < 2) {
+    // iOS may not load while paused (e.g. a far jump): give up after 4 s and just play from there.
+    if (performance.now() - resync.since > 4000) {
+      dlog('resync stuck loading, playing instead');
+      resync = null; playVideo(); drift.reset(performance.now(), true); errEma = null;
+    }
+    return;
+  }
+  const until = (resync.at - nowServer) / 1e6;
+  if (until - startLatencyMs < 20) { dlog('resync missed its moment, retrying'); beginResync(nowServer); return; }
+  resync.armed = true;
+  resyncTimer = setTimeout(() => {
+    playVideo();
+    resync = null;
+    drift.reset(performance.now(), true);
+    errEma = null;
+    learnAt = performance.now() + LEARN_AFTER_MS;
+  }, until - startLatencyMs);
+}
 // Local readiness, used to decide when a scheduled start can be armed.
 // iOS Safari often sits at readyState 2 while playing fine, so 2 (have a frame) counts as ready.
 const isBuffering = () => !!(state && state.media) && (video.readyState < 2 || video.seeking);
@@ -285,12 +330,13 @@ function tick() {
           playVideo();
           drift.reset(performance.now(), true);
           errEma = null;
-          learnAt = performance.now() + 1000;
+          learnAt = performance.now() + LEARN_AFTER_MS;
         }, Math.max(0, until - startLatencyMs));
       }
     }
     return;
   }
+  if (resync) { stepResync(now); return; }
   if (video.paused) {
     scheduledAnchor = s.anchorServerNs;
     playVideo();
@@ -312,15 +358,20 @@ function tick() {
     learnAt = null;
     if (Math.abs(errEma) < 400) {
       startLatencyMs = Math.min(1500, Math.max(0, startLatencyMs - 0.6 * errEma));
+      dlog(`after start err=${errEma.toFixed(0)} -> startLat=${startLatencyMs.toFixed(0)}`);
       localStorage.rthStartLatency = String(startLatencyMs);
     }
   }
   const a = drift.update(errEma, expected, nowMs);
   if (a && a.speed) { dlog(`rate ${a.speed} err=${errEma.toFixed(0)}`); setRate(a.speed); }
-  if (a && a.seek != null) { dlog(`seek err=${errEma.toFixed(0)} lat=${drift.seekLatencyMs.toFixed(0)}`); setRate(1); seekTo(a.seek); errEma = null; }
+  if (a && a.seek != null) {
+    if (IS_IOS && Math.abs(errEma) < 3000) { dlog(`resync err=${errEma.toFixed(0)} startLat=${startLatencyMs.toFixed(0)}`); beginResync(now); }
+    else { dlog(`seek err=${errEma.toFixed(0)} lat=${drift.seekLatencyMs.toFixed(0)}`); setRate(1); seekTo(a.seek); }
+    errEma = null;
+  }
 }
 setInterval(tick, 50);
-setInterval(() => { if (state && state.playing && started) dlog(`sync err=${syncErr.toFixed(0)} rate=${video.playbackRate} rs=${video.readyState} buffered=${video.buffered.length ? (video.buffered.end(video.buffered.length - 1) - video.currentTime).toFixed(1) : 0}s`); }, 2000);
+setInterval(() => { if (state && state.playing && started) dlog(`sync err=${syncErr.toFixed(0)} off=${(clock.offset / 1e6).toFixed(1)} rtt=${(clock.bestRtt / 1e6).toFixed(1)} rate=${video.playbackRate} rs=${video.readyState} buffered=${video.buffered.length ? (video.buffered.end(video.buffered.length - 1) - video.currentTime).toFixed(1) : 0}s`); }, 2000);
 
 // Keep the screen on while connected (Safari 16.4+).
 let wakeLock = null;
