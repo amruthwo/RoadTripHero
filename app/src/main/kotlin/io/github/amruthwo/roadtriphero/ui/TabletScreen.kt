@@ -3,6 +3,13 @@ package io.github.amruthwo.roadtriphero.ui
 
 import android.app.Activity
 import android.os.SystemClock
+import io.github.amruthwo.roadtriphero.core.GameAction
+import io.github.amruthwo.roadtriphero.core.GameActionType
+import io.github.amruthwo.roadtriphero.core.GamePhase
+import io.github.amruthwo.roadtriphero.ui.games.GamePicker
+import io.github.amruthwo.roadtriphero.ui.games.GameScreen
+import io.github.amruthwo.roadtriphero.ui.games.JoinPrompt
+import androidx.compose.material.icons.filled.SportsEsports
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
@@ -171,6 +178,11 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
     LaunchedEffect(role) { carSeatUnlocked = false }
     val locked = role.touchLocked && !carSeatUnlocked
     val trip by Tablet.trip.collectAsState()
+    val game by Tablet.game.collectAsState()
+    var pickingGame by remember { mutableStateOf(false) }
+    var declinedLobby by remember { mutableStateOf("") }
+    var closedGame by remember { mutableStateOf("") }
+    LaunchedEffect(game.kind) { if (game.kind == null) declinedLobby = "" }
     var tripShownAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(tripShownAt) {
         if (tripShownAt > 0) { delay(10_000); tripShownAt = 0 }
@@ -198,7 +210,8 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
         }
         when {
             !connected -> WaitingScreen("Looking for HQ…", "Connect to the phone's hotspot. ${Prefs.deviceName} will find HQ by itself.")
-            state.media == null -> WaitingScreen("Ready!", "Waiting for HQ to pick a show.\nThis tablet is ${config.name}.")
+            state.media == null -> WaitingScreen("Ready!", "Waiting for HQ to pick a show.\nThis tablet is ${config.name}.",
+                onGames = if (role.canStartGames) ({ pickingGame = true }) else null)
         }
 
         if (locked) {
@@ -217,7 +230,24 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
                 alwaysVisible = !connected || state.media == null,
                 // Car Seat never gets it, even when unlocked (role stays CAR_SEAT for this check).
                 onAreWeThereYet = if (trip.active && connected && role.seesEta) ({ tripShownAt = SystemClock.elapsedRealtime() }) else null,
+                onGames = if (connected && role.canStartGames) ({ pickingGame = true }) else null,
             )
+        }
+        // Games: picker (Navigator), "join?" prompt (anyone who can play), and the game itself for players.
+        val me = Prefs.deviceId
+        val inGame = game.kind != null && game.players.any { it.id == me }
+        val lobbyKey = "${game.hostId}:${game.kind}"
+        when {
+            pickingGame && connected && role.canStartGames -> GamePicker(
+                onPick = { Tablet.send(GameAction(GameActionType.OPEN, it)); pickingGame = false },
+                onClose = { pickingGame = false },
+            )
+            inGame && connected && closedGame != "fin:${game.epoch}" -> GameScreen(
+                state = game, myId = me, mayRun = role.canStartGames, serverNowNs = Tablet::serverNowOrNull,
+                onAction = { Tablet.send(it) }, onClose = { closedGame = "fin:${game.epoch}" },
+            )
+            game.kind != null && game.phase == GamePhase.LOBBY && !inGame && connected && role.canPlayGames && declinedLobby != lobbyKey ->
+                JoinPrompt(game, onJoin = { Tablet.send(GameAction(GameActionType.JOIN)) }, onSkip = { declinedLobby = lobbyKey })
         }
         if (tripShownAt > 0 && trip.active) TripOverlay(trip, Tablet.tripReceivedAt, onDismiss = { tripShownAt = 0 })
 
@@ -266,7 +296,7 @@ private fun ScreenPinning(activity: Activity, enabled: Boolean) {
 }
 
 @Composable
-private fun WaitingScreen(title: String, subtitle: String) {
+private fun WaitingScreen(title: String, subtitle: String, onGames: (() -> Unit)? = null) {
     Box(
         Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Kid.Teal, Kid.Purple))),
         contentAlignment = Alignment.Center,
@@ -282,6 +312,18 @@ private fun WaitingScreen(title: String, subtitle: String) {
             Text(title, color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(subtitle, color = Color.White.copy(alpha = 0.9f), fontSize = 20.sp, textAlign = TextAlign.Center)
+            if (onGames != null) {
+                Spacer(Modifier.height(28.dp))
+                Row(
+                    Modifier.clip(RoundedCornerShape(40.dp)).background(Kid.Red).clickable(onClick = onGames)
+                        .padding(horizontal = 30.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.SportsEsports, null, tint = Kid.Ink, modifier = Modifier.size(36.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Games", color = Kid.Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -310,6 +352,7 @@ private fun KidControls(
     onIdle: () -> Unit,
     alwaysVisible: Boolean,
     onAreWeThereYet: (() -> Unit)? = null,
+    onGames: (() -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -333,6 +376,9 @@ private fun KidControls(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    onGames?.let { open ->
+                        KidButton(Icons.Filled.SportsEsports, "Games", Kid.Red, 56.dp) { visible = false; open() }
+                    }
                     onAreWeThereYet?.let { show ->
                         KidButton(Icons.Filled.Flag, "Are we there yet?", Kid.Yellow, 56.dp) { visible = false; show() }
                     }

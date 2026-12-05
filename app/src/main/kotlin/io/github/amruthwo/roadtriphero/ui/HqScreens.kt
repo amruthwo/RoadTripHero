@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -100,7 +101,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class HqTab(val label: String) { REMOTE("Remote"), LIBRARY("Library"), DEVICES("Devices"), SETTINGS("Settings") }
+private enum class HqTab(val label: String) { REMOTE("Remote"), LIBRARY("Library"), DEVICES("Devices"), SETTINGS("Settings"), GAMES("Games") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +123,8 @@ fun HqRoot(onLeaveHq: () -> Unit) {
                     icon = { Icon(Icons.Filled.Movie, null) }, label = { Text("Remote") })
                 NavigationBarItem(tab == HqTab.LIBRARY, { tab = HqTab.LIBRARY },
                     icon = { Icon(Icons.Filled.VideoLibrary, null) }, label = { Text("Library") })
+                NavigationBarItem(tab == HqTab.GAMES, { tab = HqTab.GAMES },
+                    icon = { Icon(Icons.Filled.SportsEsports, null) }, label = { Text("Games") })
                 NavigationBarItem(tab == HqTab.DEVICES, { tab = HqTab.DEVICES },
                     icon = { Icon(Icons.Filled.Devices, null) }, label = { Text("Devices") })
                 NavigationBarItem(tab == HqTab.SETTINGS, { tab = HqTab.SETTINGS },
@@ -133,6 +136,7 @@ fun HqRoot(onLeaveHq: () -> Unit) {
             when (tab) {
                 HqTab.REMOTE -> RemoteScreen(onOpenLibrary = { tab = HqTab.LIBRARY })
                 HqTab.LIBRARY -> LibraryScreen()
+                HqTab.GAMES -> HqGamesScreen()
                 HqTab.DEVICES -> DevicesScreen()
                 HqTab.SETTINGS -> HqSettingsScreen(onLeaveHq)
             }

@@ -27,6 +27,7 @@ const ICON = {
   back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
   folder: 'M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
   flag: 'M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z',
+  games: 'M21.58 16.09l-1.09-7.66C20.21 6.46 18.52 5 16.53 5H7.47C5.48 5 3.79 6.46 3.51 8.43l-1.09 7.66C2.2 17.63 3.39 19 4.94 19c.68 0 1.32-.27 1.8-.75L9 16h6l2.25 2.25c.48.48 1.13.75 1.8.75 1.56 0 2.75-1.37 2.53-2.91zM11 11H9v2H8v-2H6v-1h2V8h1v2h2v1zm4-1c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2 3c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z',
   car: 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z',
   lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
 };
@@ -39,10 +40,10 @@ function fmt(ms) {
 
 // ------------------------------------------------------------------ roles (mirror core/Role.kt)
 const ROLES = {
-  HQ: { playPause: true, seek: true, browse: true, locked: false, eta: true },
-  NAVIGATOR: { playPause: true, seek: true, browse: true, locked: false, eta: true },
-  PASSENGER: { playPause: true, seek: false, browse: false, locked: false, eta: true },
-  CAR_SEAT: { playPause: false, seek: false, browse: false, locked: true, eta: false },
+  HQ: { playPause: true, seek: true, browse: true, locked: false, eta: true, startGames: true, playGames: true },
+  NAVIGATOR: { playPause: true, seek: true, browse: true, locked: false, eta: true, startGames: true, playGames: true },
+  PASSENGER: { playPause: true, seek: false, browse: false, locked: false, eta: true, startGames: false, playGames: true },
+  CAR_SEAT: { playPause: false, seek: false, browse: false, locked: true, eta: false, startGames: false, playGames: false },
 };
 
 // ------------------------------------------------------------------ clock sync (mirror core/ClockSync.kt)
@@ -177,6 +178,7 @@ function connect() {
       case 'welcome': connected = true; applyConfig(m.config); render(); break;
       case 'config': applyConfig(m.config); render(); break;
       case 'catalog': dlog(`catalog ${ev.data.length} bytes`); catalog = m; renderBrowse(); render(); break;
+      case 'game': onGame(m); break;
       case 'trip': trip = m; tripAt = performance.now(); if (!m.active) hideTrip(); render(); break;
       case 'state': dlog(`state epoch=${m.epoch} playing=${m.playing} media=${m.media ? m.media.title.slice(0, 30) : '-'}`); if (m.epoch > lastEpoch) { lastEpoch = m.epoch; setState(m); render(); } break;
     }
@@ -391,6 +393,7 @@ document.addEventListener('visibilitychange', keepAwake);
 let controlsTimer = null, controlsVisible = false, unlocked = false, relockTimer = null;
 
 function render() {
+  if (typeof renderGame === 'function') renderGame();
   const hasMedia = !!(state && state.media) && connected && !unsupported;
   $('#waiting').classList.toggle('hidden', !started || hasMedia);
   $('#tap-to-start').classList.toggle('hidden', started);
@@ -414,6 +417,7 @@ function render() {
   const eff = r.locked ? ROLES.PASSENGER : r;
   $('#title').textContent = state.media.title;
   $('#trip-btn').classList.toggle('hidden', !(trip.active && r.eta));
+  $('#games-btn').classList.toggle('hidden', !r.startGames);
   $('#bookmark-btn').classList.toggle('hidden', !eff.browse);
   $('#browse-btn').classList.toggle('hidden', !eff.browse);
   const big = Math.max(80, Math.min(140, innerHeight * 0.3)), small = Math.round(big * 0.7);
@@ -445,7 +449,7 @@ document.addEventListener('click', (e) => {
     showControls();
     return;
   }
-  if (e.target.closest('#browse, #lock, .top-right, #seek-row, #trip')) return;
+  if (e.target.closest('#browse, #lock, .top-right, #seek-row, #trip, #game')) return;
   if (controlsVisible) { controlsVisible = false; render(); } else showControls();
 });
 
@@ -478,6 +482,10 @@ setInterval(() => {
 }, 250);
 
 $('#trip-btn').innerHTML = svg('flag');
+$('#games-btn').innerHTML = svg('games');
+$('#games-btn-wait').innerHTML = svg('games') + '<span>Games</span>';
+$('#games-btn').addEventListener('click', (e) => { e.stopPropagation(); controlsVisible = false; openGamePicker(); render(); });
+$('#games-btn-wait').addEventListener('click', (e) => { e.stopPropagation(); openGamePicker(); });
 $('#flag').innerHTML = svg('flag');
 $('#car').innerHTML = svg('car');
 $('#trip-btn').addEventListener('click', (e) => { e.stopPropagation(); controlsVisible = false; render(); showTrip(); });

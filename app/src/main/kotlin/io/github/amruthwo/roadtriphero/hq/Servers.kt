@@ -9,6 +9,7 @@ import io.github.amruthwo.roadtriphero.BuildConfig
 import io.github.amruthwo.roadtriphero.Prefs
 import io.github.amruthwo.roadtriphero.core.ClientLog
 import io.github.amruthwo.roadtriphero.core.Command
+import io.github.amruthwo.roadtriphero.core.GameAction
 import io.github.amruthwo.roadtriphero.core.Hello
 import io.github.amruthwo.roadtriphero.core.Msg
 import io.github.amruthwo.roadtriphero.core.Ping
@@ -202,9 +203,11 @@ class ClientSession(private val transport: Transport) {
                         send(Hq.catalog.value)
                         send(Hq.state.value)
                         send(Trip.info.value)
+                        send(Hq.game.value)
                     }
                     is Status -> deviceId?.let { Hq.onStatus(it, msg) }
                     is Command -> deviceId?.let { Hq.onCommand(it, msg) }
+                    is GameAction -> deviceId?.let { Hq.onGameAction(it, msg) }
                     is ClientLog -> Log.i("RTH-WEB", "${deviceId?.take(6)}: ${msg.text.take(300)}")
                     else -> {}
                 }

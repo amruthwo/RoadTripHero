@@ -23,6 +23,7 @@ import io.github.amruthwo.roadtriphero.core.Pong
 import io.github.amruthwo.roadtriphero.core.Ports
 import io.github.amruthwo.roadtriphero.core.Status
 import io.github.amruthwo.roadtriphero.core.TripInfo
+import io.github.amruthwo.roadtriphero.core.GameState
 import io.github.amruthwo.roadtriphero.core.Welcome
 import io.github.amruthwo.roadtriphero.core.Wire
 import io.github.amruthwo.roadtriphero.util.Net
@@ -69,6 +70,9 @@ object Tablet {
 
     private val _catalog = MutableStateFlow(Catalog())
     val catalog: StateFlow<Catalog> = _catalog
+
+    private val _game = MutableStateFlow(GameState())
+    val game: StateFlow<GameState> = _game
 
     private val _trip = MutableStateFlow(TripInfo())
 
@@ -244,6 +248,7 @@ object Tablet {
                         _state.value = msg
                     }
                     is Catalog -> _catalog.value = msg
+                    is GameState -> _game.value = msg
                     is TripInfo -> { tripReceivedAt = SystemClock.elapsedRealtime(); _trip.value = msg }
                     is Welcome -> {
                         _welcome.value = msg

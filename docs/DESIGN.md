@@ -56,9 +56,13 @@ on port 47631, which also serves `/apk` for updates.
 - browser player for iPads/iPhones (WebSocket + same sync method)
 - "Are we there yet?": destination by search (Nominatim) or share from a map app; one OSRM route request,
   then GPS progress on HQ; straight-line × 1.25 fallback; 10-second overlay on tablets (not Car Seat)
+- games (in progress): Car Bingo, Memory Match, Dots & Boxes, Buzzer Trivia. HQ runs every game
+  (core/GameEngine.kt) and broadcasts `GameState`; screens send `GameAction`. Navigator or HQ opens a lobby,
+  Passengers and Navigators opt in each round, Car Seat never plays. The show pauses when a game starts.
+  Android UI in ui/games/GameUi.kt (also HQ's Games tab); browser UI in assets/web/games.js.
 
 **Next, roughly in order:**
-1. **Games** you can play while seeing each other's screens: Car Bingo, License Plate Hunt, Tap Race, buzzer trivia, Memory Match, Dots & Boxes, Co-op Coloring.
+1. **More games** (ideas): License Plate Hunt, Tap Race, Co-op Coloring.
 2. **Trip Prep:** convert/compress videos on HQ (Media3 Transformer): MKV→MP4 for iPads, 480p/720p for weak tablets.
 3. **Stretch:** a different video per tablet (Navigators). Bandwidth is fine at 480p, about 1.5 Mbps each.
 

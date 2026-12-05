@@ -22,6 +22,7 @@
   <div class="logo-card"><img src="/logo.png" alt="Road Trip Hero"></div>
   <h1 id="waiting-title">Looking for HQ…</h1>
   <p id="waiting-sub">Join the car Wi-Fi. This page finds HQ by itself.</p>
+  <button id="games-btn-wait" class="wait-games hidden" aria-label="Games"></button>
 </div>
 
 <div id="tap-to-start" class="screen gradient hidden">
@@ -33,6 +34,7 @@
 <div id="controls" class="overlay hidden">
   <div class="top-left" id="title"></div>
   <div class="top-right">
+    <button id="games-btn" class="round red hidden" aria-label="Games"></button>
     <button id="trip-btn" class="round yellow hidden" aria-label="Are we there yet?"></button>
     <button id="bookmark-btn" class="round purple hidden" aria-label="Bookmark this spot"></button>
     <button id="browse-btn" class="round teal hidden" aria-label="Videos"></button>
@@ -64,6 +66,8 @@
   <div id="browse-body"></div>
 </div>
 
+<div id="game" class="hidden"></div>
+
 <div id="trip" class="hidden">
   <div class="trip-card">
     <div class="trip-q">Are we there yet?</div>
@@ -76,5 +80,6 @@
 
 <div id="stats" class="hidden"></div>
 <script src="/app.js?v={{V}}"></script>
+<script src="/games.js?v={{V}}"></script>
 </body>
 </html>

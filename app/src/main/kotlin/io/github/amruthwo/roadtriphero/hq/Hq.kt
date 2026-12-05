@@ -4,6 +4,10 @@ package io.github.amruthwo.roadtriphero.hq
 import android.os.SystemClock
 import io.github.amruthwo.roadtriphero.Prefs
 import io.github.amruthwo.roadtriphero.core.Bookmark
+import io.github.amruthwo.roadtriphero.core.GamePhase
+import io.github.amruthwo.roadtriphero.core.GameAction
+import io.github.amruthwo.roadtriphero.core.GameState
+import io.github.amruthwo.roadtriphero.core.GameEngine
 import io.github.amruthwo.roadtriphero.core.Catalog
 import io.github.amruthwo.roadtriphero.core.Command
 import io.github.amruthwo.roadtriphero.core.CommandAction
@@ -181,6 +185,7 @@ object Hq {
 
     /** Called ~4x/second by HqService: handles end-of-video and resuming after waiting. */
     fun tick() {
+        gameTick()
         val s = _state.value
         val media = s.media ?: return
         if (s.playing && media.durationMs > 0 && s.positionAt(now()) >= media.durationMs) {
@@ -338,12 +343,14 @@ object Hq {
             ))
         }
         persistDevices()
+        gameAway(hello.deviceId, false)
         return effective(config)
     }
 
     fun onDisconnect(deviceId: String, session: ClientSession) {
         if (!sessions.remove(deviceId, session)) return
         _devices.update { m -> m[deviceId]?.let { m + (deviceId to it.copy(online = false)) } ?: m }
+        gameAway(deviceId, true)
     }
 
     fun onStatus(deviceId: String, status: Status) {
@@ -421,6 +428,42 @@ object Hq {
     }
 
     fun sendToAll(msg: Msg) = broadcast(msg)
+
+    // ---------------------------------------------------------------- games
+
+    private val games = GameEngine(::now)
+    private val _game = MutableStateFlow(GameState())
+    val game: StateFlow<GameState> = _game
+
+    /** A game action from a tablet, or from HQ's own Games tab (deviceId = this phone's id). */
+    fun onGameAction(deviceId: String, action: GameAction) {
+        val who = if (deviceId == Prefs.deviceId) {
+            GameEngine.Who(deviceId, "HQ", canStart = true, canPlay = true, joinOnOpen = false)
+        } else {
+            val d = _devices.value[deviceId] ?: return
+            GameEngine.Who(deviceId, d.config.name, d.config.role.canStartGames, d.config.role.canPlayGames)
+        }
+        val before = _game.value.phase
+        val changed = synchronized(games) { games.handle(who, action) }
+        if (!changed) return
+        publishGame()
+        // The show pauses while a game is on.
+        if (before != GamePhase.PLAYING && _game.value.phase == GamePhase.PLAYING && _state.value.playing) pause()
+    }
+
+    private fun gameTick() {
+        if (synchronized(games) { games.tick() }) publishGame()
+    }
+
+    private fun gameAway(deviceId: String, away: Boolean) {
+        if (synchronized(games) { games.setAway(deviceId, away) }) publishGame()
+    }
+
+    private fun publishGame() {
+        val g = synchronized(games) { games.state }
+        _game.value = g
+        broadcast(g)
+    }
 
     private fun broadcast(msg: Msg) {
         for (s in sessions.values) s.send(msg)

@@ -238,3 +238,116 @@ class GeoTest {
         assertEquals("almost there", TripText.distance(100.0, miles = true))
     }
 }
+
+class GameEngineTest {
+    private var now = 0L
+    private fun engine() = GameEngine({ now }, kotlin.random.Random(42))
+    private val nav = GameEngine.Who("nav", "Ellie", canStart = true, canPlay = true)
+    private val pass = GameEngine.Who("pass", "Sam", canStart = false, canPlay = true)
+    private val seat = GameEngine.Who("seat", "Baby", canStart = false, canPlay = false)
+
+    private fun GameEngine.act(w: GameEngine.Who, t: GameActionType, index: Int = -1, kind: GameKind? = null, h: Boolean = false) =
+        handle(w, GameAction(t, kind, index, h))
+
+    private fun lobby(kind: GameKind): GameEngine = engine().apply {
+        act(nav, GameActionType.OPEN, kind = kind)
+        act(pass, GameActionType.JOIN)
+    }
+
+    @Test
+    fun `roles decide who can open, join and start`() {
+        val e = engine()
+        assertTrue(!e.act(pass, GameActionType.OPEN, kind = GameKind.BINGO), "passenger can't open")
+        assertTrue(e.act(nav, GameActionType.OPEN, kind = GameKind.BINGO))
+        assertTrue(!e.act(seat, GameActionType.JOIN), "car seat can't join")
+        assertTrue(e.act(pass, GameActionType.JOIN))
+        assertTrue(!e.act(pass, GameActionType.START), "passenger can't start")
+        assertTrue(e.act(nav, GameActionType.START))
+        assertEquals(GamePhase.PLAYING, e.state.phase)
+        assertEquals(listOf(0, 1), e.state.players.map { it.color })
+    }
+
+    @Test
+    fun `bingo line wins`() {
+        val e = lobby(GameKind.BINGO); e.act(nav, GameActionType.START)
+        assertEquals(2, e.state.bingo.size)
+        for (c in 0 until 3) e.act(pass, GameActionType.MOVE, c)
+        assertEquals(GamePhase.PLAYING, e.state.phase)
+        e.act(pass, GameActionType.MOVE, 3) // top row complete
+        assertEquals(GamePhase.FINISHED, e.state.phase)
+        assertEquals(listOf("pass"), e.state.winners)
+        assertTrue(GameEngine.bingoLine(List(16) { it % 5 == 0 }), "diagonal")
+    }
+
+    @Test
+    fun `memory match keeps the turn and a miss flips back`() {
+        val e = lobby(GameKind.MEMORY); e.act(nav, GameActionType.START)
+        val n = e.state.memory!!.shown.size
+        assertEquals(16, n)
+        // Peek at faces by flipping: find a pair by trying card 0 against the others.
+        assertTrue(!e.act(pass, GameActionType.MOVE, 0), "not pass's turn")
+        e.act(nav, GameActionType.MOVE, 0)
+        val face0 = e.state.memory!!.shown[0]!!
+        // Flip a non-matching card: find one by trial on a copy is hard, so just flip 1 and check both outcomes.
+        e.act(nav, GameActionType.MOVE, 1)
+        val face1 = e.state.memory!!.shown[1]!!
+        if (face0 == face1) {
+            assertEquals("nav", e.state.turn); assertEquals(1, e.state.players.first { it.id == "nav" }.score)
+        } else {
+            assertTrue(!e.act(nav, GameActionType.MOVE, 2), "no flips while showing a miss")
+            now += GameEngine.MEMORY_SHOW_NS
+            assertTrue(e.tick())
+            assertEquals(null, e.state.memory!!.shown[0]); assertEquals(null, e.state.memory!!.shown[1])
+            assertEquals("pass", e.state.turn)
+        }
+    }
+
+    @Test
+    fun `dots closing a box scores and goes again`() {
+        val e = lobby(GameKind.DOTS); e.act(nav, GameActionType.START)
+        val b = e.state.dots!!
+        assertEquals(4, b.rows)
+        // Box (0,0): top h0, bottom h4, left v0, right v1.
+        e.act(nav, GameActionType.MOVE, 0, h = true);  assertEquals("pass", e.state.turn)
+        e.act(pass, GameActionType.MOVE, 4, h = true); assertEquals("nav", e.state.turn)
+        e.act(nav, GameActionType.MOVE, 0, h = false); assertEquals("pass", e.state.turn)
+        e.act(pass, GameActionType.MOVE, 1, h = false) // closes it
+        assertEquals("pass", e.state.dots!!.boxes[0])
+        assertEquals(1, e.state.players.first { it.id == "pass" }.score)
+        assertEquals("pass", e.state.turn, "closing a box gives another turn")
+        assertTrue(!e.act(pass, GameActionType.MOVE, 1, h = false), "can't redraw a line")
+    }
+
+    @Test
+    fun `trivia scores right answers with a bonus for the fastest, then moves on`() {
+        val e = lobby(GameKind.TRIVIA); e.act(nav, GameActionType.START)
+        val t = e.state.trivia!!
+        assertEquals(1, t.number); assertEquals(4, t.choices.size)
+        // Both answer the same choice; reveal happens once everyone has answered.
+        e.act(pass, GameActionType.MOVE, 0)
+        assertEquals(listOf("pass"), e.state.trivia!!.answered)
+        e.act(nav, GameActionType.MOVE, 0)
+        val r = e.state.trivia!!
+        assertTrue(r.revealing)
+        val right = r.correct == 0
+        assertEquals(if (right) 2 else 0, e.state.players.first { it.id == "pass" }.score, "first right gets 1 + 1")
+        assertEquals(if (right) 1 else 0, e.state.players.first { it.id == "nav" }.score)
+        now += GameEngine.TRIVIA_REVEAL_NS
+        e.tick()
+        assertEquals(2, e.state.trivia!!.number)
+        // Nobody answers: time runs out, then the reveal.
+        now += GameEngine.TRIVIA_ANSWER_NS
+        e.tick()
+        assertTrue(e.state.trivia!!.revealing)
+    }
+
+    @Test
+    fun `turns skip a player who drops out`() {
+        val e = lobby(GameKind.DOTS); e.act(nav, GameActionType.START)
+        assertEquals("nav", e.state.turn)
+        e.setAway("nav", true)
+        assertEquals("pass", e.state.turn)
+        e.act(pass, GameActionType.MOVE, 0, h = true)
+        assertEquals("pass", e.state.turn, "only player left keeps the turn")
+    }
+}
