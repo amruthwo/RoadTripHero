@@ -151,15 +151,33 @@ class ClientSession(private val transport: Transport) {
     val remoteAddress: String? get() = transport.remoteAddress
     private var deviceId: String? = null
 
-    fun send(msg: Msg) {
+    // Each client gets its own sender thread: callers (often the main thread) never touch the network,
+    // and one slow device can't hold up the others.
+    private val outbox = java.util.concurrent.LinkedBlockingQueue<Msg>()
+    @Volatile private var closed = false
+    private val sender = thread(name = "rth-send", isDaemon = true) {
         try {
-            transport.send(Wire.encode(msg))
+            while (!closed) {
+                val msg = outbox.take()
+                transport.send(Wire.encode(msg))
+            }
+        } catch (e: InterruptedException) {
+            // closing
         } catch (e: Exception) {
+            Log.i(TAG, "send to ${deviceId ?: remoteAddress} failed: $e")
             close()
         }
     }
 
-    fun close() = transport.close()
+    fun send(msg: Msg) {
+        if (!closed) outbox.offer(msg)
+    }
+
+    fun close() {
+        closed = true
+        sender.interrupt()
+        transport.close()
+    }
 
     fun run() {
         try {

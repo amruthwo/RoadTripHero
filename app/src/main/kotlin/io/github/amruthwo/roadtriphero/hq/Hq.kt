@@ -46,6 +46,8 @@ object Hq {
     private const val NEW_MEDIA_LEAD_MS = 1_000L
     /** A device that is still buffering this long after a start is "slow" and gets waited for. */
     private const val BUFFER_GRACE_MS = 2_500L
+    private const val WAIT_COOLDOWN_NS = 30_000_000_000L
+    private val lastWaitFor = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private val lock = Any()
     private val sessions = ConcurrentHashMap<String, ClientSession>()
@@ -352,7 +354,12 @@ object Hq {
         if (waitForSlowest.value && s.playing && status.buffering &&
             (now() - s.anchorServerNs) / 1_000_000 > BUFFER_GRACE_MS
         ) {
-            pause(waitingFor = listOf(deviceId))
+            // Don't let one struggling device stop-start everyone: wait for it at most once per 30 s.
+            val last = lastWaitFor[deviceId] ?: Long.MIN_VALUE
+            if (now() - last > WAIT_COOLDOWN_NS) {
+                lastWaitFor[deviceId] = now()
+                pause(waitingFor = listOf(deviceId))
+            }
         }
     }
 

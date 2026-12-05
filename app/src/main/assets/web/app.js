@@ -116,7 +116,7 @@ function connect() {
     ping();
     reporter = setInterval(() => send({
       t: 'status', batteryPercent: -1, charging: false, positionMs: Math.round(video.currentTime * 1000),
-      syncErrorMs: Math.round(syncErr), playbackSpeed: video.playbackRate, buffering: isBuffering(),
+      syncErrorMs: Math.round(syncErr), playbackSpeed: video.playbackRate, buffering: isStalled(),
       clockRttMs: isFinite(clock.bestRtt) ? clock.bestRtt / 1e6 : -1, audible: !video.muted,
     }), 1000);
   };
@@ -166,7 +166,20 @@ function setState(s) {
 }
 
 // ------------------------------------------------------------------ playback loop
-const isBuffering = () => !!(state && state.media) && (video.readyState < 3 || video.seeking);
+// Local readiness, used to decide when a scheduled start can be armed.
+// iOS Safari often sits at readyState 2 while playing fine, so 2 (have a frame) counts as ready.
+const isBuffering = () => !!(state && state.media) && (video.readyState < 2 || video.seeking);
+// What HQ hears: only a real stall (should be playing, but the picture hasn't moved for 700 ms).
+// iOS reports readyState 2 during normal playback and seeks briefly after each correction;
+// neither should make HQ pause the whole car.
+let lastTime = -1, lastMoveAt = performance.now();
+function isStalled() {
+  const t = video.currentTime, n = performance.now();
+  if (t !== lastTime) { lastTime = t; lastMoveAt = n; }
+  if (!started || !connected || !state || !state.playing || !state.media || video.paused) { lastMoveAt = n; return false; }
+  if (clock.ready && clock.toServer(nowNs()) < state.anchorServerNs) { lastMoveAt = n; return false; }
+  return n - lastMoveAt > 700;
+}
 function setRate(r) { if (video.playbackRate !== r) { video.playbackRate = r; video.defaultPlaybackRate = 1; } }
 function seekTo(ms) { if (!video.seeking) video.currentTime = Math.max(0, ms) / 1000; }
 
@@ -204,7 +217,7 @@ function tick() {
       setRate(1);
       const target = s.anchorPositionMs - (config.audioOffsetMs || 0);
       if (Math.abs(cur - target) > 40) seekTo(target);
-      if (video.readyState >= 3 && !video.seeking && until < 300 + startLatencyMs) {
+      if (video.readyState >= 2 && !video.seeking && until < 300 + startLatencyMs) {
         scheduledAnchor = s.anchorServerNs;
         startTimer = setTimeout(() => {
           video.play().catch(() => {});
@@ -222,6 +235,7 @@ function tick() {
     drift.reset(nowMs, false);
     errEma = null;
   }
+  isStalled(); // keep the stall timer fresh
   if (isBuffering()) return;
 
   const err = cur - expected;
