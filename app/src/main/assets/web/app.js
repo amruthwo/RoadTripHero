@@ -5,6 +5,7 @@
 'use strict';
 
 const $ = (s) => document.querySelector(s);
+const WEB_VERSION = new URL(document.currentScript.src).searchParams.get('v');
 const video = $('#video');
 const nowNs = () => Math.round(performance.now() * 1e6);
 
@@ -62,24 +63,42 @@ class ClockSync {
 }
 
 // ------------------------------------------------------------------ drift correction (mirror core/DriftController.kt)
+// Browsers (iOS especially) seek slowly and glitch briefly on every rate change, so this is calmer than
+// the app's: a wider deadband, rate changes at most every 2 s, and seeks only when far out (> 1 s).
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const IOS_SEEK_MS = 70, IOS_SEEK_GAP_MS = 4000;
+const ENGAGE_MS = 40, RELEASE_MS = 10, FAST_MS = 150, SEEK_MS = 1000, MIN_RATE_GAP_MS = 2000;
 class DriftController {
-  constructor() { this.seekLatencyMs = 250; this.reset(-1e12, false); }
-  reset(nowMs, settle) { this.direction = 0; this.fast = false; this.speed = 1; this.pendingLearn = false; this.lastSeekAt = settle ? nowMs : -1e12; }
+  constructor() { this.seekLatencyMs = Number(localStorage.rthSeekLatency || 300); this.reset(-1e12, false); }
+  reset(nowMs, settle) { this.direction = 0; this.fast = false; this.speed = 1; this.pendingLearn = false; this.lastSeekAt = settle ? nowMs : -1e12; this.lastRateAt = -1e12; }
   update(err, expected, nowMs) {
-    if (nowMs - this.lastSeekAt < 1500) return null;
-    if (this.pendingLearn) { this.pendingLearn = false; this.seekLatencyMs = Math.min(2000, Math.max(0, this.seekLatencyMs - 0.5 * err)); }
+    if (nowMs - this.lastSeekAt < 2000) return null;
+    if (this.pendingLearn) {
+      this.pendingLearn = false;
+      if (Math.abs(err) < SEEK_MS) { this.seekLatencyMs = Math.min(3000, Math.max(0, this.seekLatencyMs - 0.6 * err)); localStorage.rthSeekLatency = String(this.seekLatencyMs); }
+    }
     const mag = Math.abs(err);
-    if (mag > 400) {
+    if (mag > SEEK_MS) {
       this.lastSeekAt = nowMs; this.pendingLearn = true; this.direction = 0; this.fast = false; this.speed = 1;
       return { seek: expected + this.seekLatencyMs };
     }
+    if (IS_IOS) {
+      // Every rate change on iOS stalls playback ~250 ms, so iOS corrects with jumps only.
+      // Seeks there are quick and land precisely once the seek latency is learned.
+      if (mag > IOS_SEEK_MS && nowMs - this.lastSeekAt > IOS_SEEK_GAP_MS) {
+        this.lastSeekAt = nowMs; this.pendingLearn = true;
+        return { seek: expected + this.seekLatencyMs };
+      }
+      return null;
+    }
+    if (nowMs - this.lastRateAt < MIN_RATE_GAP_MS) return null;
     const wanted = err > 0 ? -1 : 1;
-    if (this.direction === 0) { if (mag > 15) { this.direction = wanted; this.fast = mag > 120; } }
-    else if (mag < 5 || wanted !== this.direction) { this.direction = 0; this.fast = false; }
-    else if (this.fast && mag < 60) this.fast = false;
-    else if (!this.fast && mag > 120) this.fast = true;
-    const target = this.direction === 0 ? 1 : 1 + this.direction * (this.fast ? 0.04 : 0.015);
-    if (target !== this.speed) { this.speed = target; return { speed: target }; }
+    if (this.direction === 0) { if (mag > ENGAGE_MS) { this.direction = wanted; this.fast = mag > FAST_MS; } }
+    else if (mag < RELEASE_MS || wanted !== this.direction) { this.direction = 0; this.fast = false; }
+    else if (this.fast && mag < 80) this.fast = false;
+    else if (!this.fast && mag > FAST_MS) this.fast = true;
+    const target = this.direction === 0 ? 1 : 1 + this.direction * (this.fast ? 0.05 : 0.02);
+    if (target !== this.speed) { this.speed = target; this.lastRateAt = nowMs; return { speed: target }; }
     return null;
   }
 }
@@ -98,16 +117,27 @@ const drift = new DriftController();
 let ws = null, connected = false, started = false;
 let state = null, lastEpoch = -1, config = { name: '', role: 'PASSENGER', audioMode: 'HEADPHONES_ONLY', audioOffsetMs: 0, showSyncStats: false };
 let catalog = { library: [], playlist: [], currentIndex: -1, bookmarks: [] };
+let unsupported = null;
+let errSamples = [], loadStuckSince = 0, priming = false, lastErrorRetry = 0;
 let loadedPath = null, scheduledAnchor = null, startTimer = null, errEma = null, syncErr = 0, learnAt = null;
 let startLatencyMs = Number(localStorage.rthStartLatency || 120);
 const role = () => ROLES[config.role] || ROLES.PASSENGER;
 
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+const t0 = performance.now();
+function dlog(text) { send({ t: 'log', text: `${((performance.now() - t0) / 1000).toFixed(2)}s ${text}` }); }
+['waiting', 'stalled', 'playing', 'pause', 'seeking', 'seeked', 'ratechange', 'loadstart', 'canplay', 'emptied', 'error'].forEach((ev) =>
+  video.addEventListener(ev, () => dlog(`video ${ev} t=${video.currentTime.toFixed(3)} rs=${video.readyState} rate=${video.playbackRate} err=${syncErr.toFixed(0)}`)));
 
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
   let pinger = null, reporter = null, seq = 0;
   ws.onopen = () => {
+    loadedPath = null; // HQ may have restarted mid-download; start the video request afresh
+    // HQ was updated since this page loaded: reload to get the matching player.
+    fetch('/version', { cache: 'no-store' }).then((r) => r.text()).then((v) => {
+      if (WEB_VERSION && v && v !== WEB_VERSION) location.reload();
+    }).catch(() => {});
     clock.reset();
     lastEpoch = -1;
     send({ t: 'hello', protocol: 1, deviceId, name: localStorage.rthName || '', appVersionCode: 0, appVersionName: 'web',
@@ -180,6 +210,12 @@ function isStalled() {
   if (clock.ready && clock.toServer(nowNs()) < state.anchorServerNs) { lastMoveAt = n; return false; }
   return n - lastMoveAt > 700;
 }
+function playVideo() {
+  video.play().catch((e) => {
+    dlog(`play() rejected: ${e.name}`);
+    if (e.name === 'NotAllowedError') { started = false; render(); } // needs a fresh tap
+  });
+}
 function setRate(r) { if (video.playbackRate !== r) { video.playbackRate = r; video.defaultPlaybackRate = 1; } }
 function seekTo(ms) { if (!video.seeking) video.currentTime = Math.max(0, ms) / 1000; }
 
@@ -191,11 +227,37 @@ function tick() {
   }
   if (s.media.path !== loadedPath) {
     loadedPath = s.media.path;
+    // Some files (MKV, AVI) play on the Android app but not in Safari: check before loading.
+    unsupported = null;
+    const path = s.media.path;
+    fetch(path, { method: 'HEAD' }).then((r) => {
+      const type = (r.headers.get('content-type') || '').split(';')[0];
+      if (loadedPath === path && type && type !== 'application/octet-stream' && video.canPlayType(type) === '') {
+        unsupported = type; dlog(`can't play ${type}`); video.removeAttribute('src'); video.load(); render();
+      }
+    }).catch(() => {});
     video.src = s.media.path;
     video.load();
     errEma = null;
     drift.reset(performance.now(), false);
   }
+  if (unsupported) return;
+  // iOS doesn't fetch anything until play() is called, so prime it (play, then pause once data arrives).
+  if (started && video.readyState === 0 && video.paused && !priming) {
+    priming = true;
+    video.play().then(() => { if (!(state && state.playing && clock.toServer(nowNs()) >= state.anchorServerNs)) video.pause(); })
+      .catch(() => {}).finally(() => { priming = false; });
+  }
+  // Retry a load that never got going (no data for 15 s), or one that failed (HQ restarting), with a 3 s pause.
+  if (started && video.readyState === 0 && !video.error) {
+    if (!loadStuckSince) loadStuckSince = performance.now();
+    else if (performance.now() - loadStuckSince > 15000) { dlog('video load stuck, retrying'); loadStuckSince = 0; video.load(); }
+  } else loadStuckSince = 0;
+  if (video.error) {
+    if (performance.now() - lastErrorRetry > 3000) { lastErrorRetry = performance.now(); dlog(`video error ${video.error.code}, retrying`); loadedPath = null; }
+    return;
+  }
+  if (unsupported) return;
   if (!started || !clock.ready || !connected) { if (!video.paused) video.pause(); return; }
   const now = clock.toServer(nowNs());
   const nowMs = performance.now();
@@ -220,7 +282,7 @@ function tick() {
       if (video.readyState >= 2 && !video.seeking && until < 300 + startLatencyMs) {
         scheduledAnchor = s.anchorServerNs;
         startTimer = setTimeout(() => {
-          video.play().catch(() => {});
+          playVideo();
           drift.reset(performance.now(), true);
           errEma = null;
           learnAt = performance.now() + 1000;
@@ -231,7 +293,7 @@ function tick() {
   }
   if (video.paused) {
     scheduledAnchor = s.anchorServerNs;
-    video.play().catch(() => {});
+    playVideo();
     drift.reset(nowMs, false);
     errEma = null;
   }
@@ -239,8 +301,13 @@ function tick() {
   if (isBuffering()) return;
 
   const err = cur - expected;
-  errEma = errEma == null ? err : errEma * 0.7 + err * 0.3;
+  if (errEma == null) errSamples = [];
+  errSamples.push(err);
+  if (errSamples.length > 15) errSamples.shift();
+  const sorted = [...errSamples].sort((a, b) => a - b);
+  errEma = sorted[Math.floor(sorted.length / 2)];
   syncErr = errEma;
+  if (errSamples.length < 5) return; // let the median fill before acting
   if (learnAt != null && nowMs >= learnAt) {
     learnAt = null;
     if (Math.abs(errEma) < 400) {
@@ -249,10 +316,11 @@ function tick() {
     }
   }
   const a = drift.update(errEma, expected, nowMs);
-  if (a && a.speed) setRate(a.speed);
-  if (a && a.seek != null) { setRate(1); seekTo(a.seek); errEma = null; }
+  if (a && a.speed) { dlog(`rate ${a.speed} err=${errEma.toFixed(0)}`); setRate(a.speed); }
+  if (a && a.seek != null) { dlog(`seek err=${errEma.toFixed(0)} lat=${drift.seekLatencyMs.toFixed(0)}`); setRate(1); seekTo(a.seek); errEma = null; }
 }
 setInterval(tick, 50);
+setInterval(() => { if (state && state.playing && started) dlog(`sync err=${syncErr.toFixed(0)} rate=${video.playbackRate} rs=${video.readyState} buffered=${video.buffered.length ? (video.buffered.end(video.buffered.length - 1) - video.currentTime).toFixed(1) : 0}s`); }, 2000);
 
 // Keep the screen on while connected (Safari 16.4+).
 let wakeLock = null;
@@ -265,10 +333,15 @@ document.addEventListener('visibilitychange', keepAwake);
 let controlsTimer = null, controlsVisible = false, unlocked = false, relockTimer = null;
 
 function render() {
-  const hasMedia = !!(state && state.media) && connected;
+  const hasMedia = !!(state && state.media) && connected && !unsupported;
   $('#waiting').classList.toggle('hidden', !started || hasMedia);
   $('#tap-to-start').classList.toggle('hidden', started);
   if (!connected) { $('#waiting-title').textContent = 'Looking for HQ…'; $('#waiting-sub').textContent = 'Join the car Wi-Fi. This page finds HQ by itself.'; }
+  else if (unsupported && state && state.media) {
+    const kind = { 'video/x-matroska': 'an MKV', 'video/x-msvideo': 'an AVI', 'video/webm': 'a WebM' }[unsupported] || 'a';
+    $('#waiting-title').textContent = "This one won't play here";
+    $('#waiting-sub').textContent = `"${state.media.title}" is ${kind} file, which this browser can't play. The Android tablets can. It'll come back for the next MP4 video.`;
+  }
   else { $('#waiting-title').textContent = 'Ready!'; $('#waiting-sub').textContent = `Waiting for HQ to pick a show. This screen is ${config.name}.`; }
 
   const r = role();
@@ -321,7 +394,9 @@ $('#start-btn').addEventListener('click', (e) => {
   e.stopPropagation();
   // A user tap lets this page play sound from now on.
   video.muted = config.audioMode === 'MUTED';
-  video.play().then(() => video.pause()).catch(() => {});
+  if (!video.src && state && state.media) { loadedPath = state.media.path; video.src = state.media.path; }
+  video.play().then(() => { if (!(state && state.playing)) video.pause(); }).catch((err) => dlog(`unlock play() failed: ${err.name}`));
+  scheduledAnchor = null;
   started = true;
   keepAwake();
   if (document.documentElement.webkitRequestFullscreen && !navigator.standalone) {

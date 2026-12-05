@@ -170,6 +170,10 @@ data class Status(
 ) : Msg
 
 /** HQ -> tablet: settings changed. */
+/** A debug line from a client, written to HQ's log (the browser player has no logcat of its own). */
+@Serializable @SerialName("log")
+data class ClientLog(val text: String) : Msg
+
 @Serializable @SerialName("config")
 data class ConfigUpdate(val config: DeviceConfig) : Msg
 

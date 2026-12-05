@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.Log
 import io.github.amruthwo.roadtriphero.BuildConfig
 import io.github.amruthwo.roadtriphero.Prefs
+import io.github.amruthwo.roadtriphero.core.ClientLog
 import io.github.amruthwo.roadtriphero.core.Command
 import io.github.amruthwo.roadtriphero.core.Hello
 import io.github.amruthwo.roadtriphero.core.Msg
@@ -197,6 +198,7 @@ class ClientSession(private val transport: Transport) {
                     }
                     is Status -> deviceId?.let { Hq.onStatus(it, msg) }
                     is Command -> deviceId?.let { Hq.onCommand(it, msg) }
+                    is ClientLog -> Log.i("RTH-WEB", "${deviceId?.take(6)}: ${msg.text.take(300)}")
                     else -> {}
                 }
             }
@@ -237,9 +239,15 @@ class MediaServer(private val context: Context) {
 
     fun stop() = runCatching { server?.close() }
 
-    private class Source(val length: Long, val mime: String, val cache: Boolean = false, val open: () -> InputStream)
+    private val webVersion: String by lazy {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString() }.getOrDefault("0")
+    }
 
-    private fun bytesSource(bytes: ByteArray, mime: String, cache: Boolean = false) =
+    private enum class CachePolicy { LONG, REVALIDATE, NEVER }
+
+    private class Source(val length: Long, val mime: String, val cache: CachePolicy = CachePolicy.REVALIDATE, val open: () -> InputStream)
+
+    private fun bytesSource(bytes: ByteArray, mime: String, cache: CachePolicy = CachePolicy.NEVER) =
         Source(bytes.size.toLong(), mime, cache) { bytes.inputStream() }
 
     private val webTypes = mapOf(
@@ -257,7 +265,7 @@ class MediaServer(private val context: Context) {
             val bmp = Library.thumbnail(context, item) ?: return null
             val out = ByteArrayOutputStream()
             bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
-            return bytesSource(out.toByteArray(), "image/jpeg", cache = true)
+            return bytesSource(out.toByteArray(), "image/jpeg", cache = CachePolicy.LONG)
         }
         if (path.startsWith("/media/")) {
             val item = Hq.libraryItem(path.removePrefix("/media/")) ?: return null
@@ -267,10 +275,12 @@ class MediaServer(private val context: Context) {
             if (len <= 0) return null
             return Source(len, cr.getType(uri) ?: "video/mp4") { cr.openInputStream(uri)!! }
         }
-        // Browser player files.
+        // Browser player files. The page reloads itself when /version changes, i.e. after HQ updates.
+        if (path == "/version") return bytesSource(webVersion.toByteArray(), "text/plain")
         val name = if (path == "/" || path.isEmpty()) "index.html" else path.removePrefix("/")
         if (name.contains("..")) return null
-        val bytes = runCatching { context.assets.open("web/$name").use { it.readBytes() } }.getOrNull() ?: return null
+        var bytes = runCatching { context.assets.open("web/$name").use { it.readBytes() } }.getOrNull() ?: return null
+        if (name == "index.html") bytes = String(bytes).replace("{{V}}", webVersion).toByteArray()
         return bytesSource(bytes, webTypes[name.substringAfterLast('.')] ?: "application/octet-stream")
     }
 
@@ -329,7 +339,11 @@ class MediaServer(private val context: Context) {
                 append("Content-Type: ${src.mime}\r\n")
                 append("Content-Length: $count\r\n")
                 append("Accept-Ranges: bytes\r\n")
-                append(if (src.cache) "Cache-Control: max-age=86400\r\n" else "Cache-Control: no-cache\r\n")
+                append(when (src.cache) {
+                    CachePolicy.LONG -> "Cache-Control: max-age=86400\r\n"
+                    CachePolicy.NEVER -> "Cache-Control: no-store\r\n" // web player files: always fresh
+                    CachePolicy.REVALIDATE -> "Cache-Control: no-cache\r\n" // videos: iOS won't play no-store video
+                })
                 if (partial) append("Content-Range: bytes $start-$end/${src.length}\r\n")
                 append("Connection: close\r\n\r\n")
             }
