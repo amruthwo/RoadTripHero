@@ -450,3 +450,17 @@ class ScreenLimitsTest {
         assertTrue(!old.config.ownShow)
     }
 }
+
+class LibrarySearchTest {
+    private fun m(title: String, folder: String = "") = MediaInfo(id = title + folder, title = title, durationMs = 1, path = "/media/x", folder = folder)
+
+    @Test
+    fun matchesWordsInTitleAndFolder() {
+        val lib = listOf(m("Pokémon: The Movie"), m("Episode 3", "Bluey/Season 2"), m("Episode 3", "Bluey/Season 1"), m("Cars"))
+        assertEquals(listOf("Pokémon: The Movie"), Folders.search(lib, "pokemon movie").map { it.title })
+        assertEquals(listOf("Bluey/Season 2"), Folders.search(lib, "bluey  season 2 ep").map { it.folder })
+        assertEquals(2, Folders.search(lib, "EPISODE").size)
+        assertTrue(Folders.search(lib, "   ").isEmpty())
+        assertTrue(Folders.search(lib, "trucks").isEmpty())
+    }
+}

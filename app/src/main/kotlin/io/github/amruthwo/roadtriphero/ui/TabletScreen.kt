@@ -55,6 +55,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.BluetoothAudio
+import io.github.amruthwo.roadtriphero.cleanHost
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
@@ -133,6 +135,9 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
     val player = remember { SyncedPlayer(context, Tablet::serverNowOrNull, Tablet::mediaBaseUrl) }
     val headphones = remember { HeadphoneMonitor(context) }
     val hasHeadphones by headphones.connected.collectAsState()
+    val bluetooth by headphones.bluetooth.collectAsState()
+    var btOffset by remember { mutableIntStateOf(Prefs.btAudioOffsetMs) }
+    var showBtTiming by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         Tablet.start(context)
         onDispose {
@@ -149,8 +154,8 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
         AudioMode.MUTED -> false
         AudioMode.HEADPHONES_ONLY -> hasHeadphones
     }
-    LaunchedEffect(config, audible) {
-        player.audioOffsetMs = config.audioOffsetMs
+    LaunchedEffect(config, audible, bluetooth, btOffset) {
+        player.audioOffsetMs = config.audioOffsetMs + if (bluetooth) btOffset else 0
         player.volume = if (audible) 1f else 0f
         if (audible) setMediaVolume(context, config.volume)
     }
@@ -237,6 +242,7 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
                 // Car Seat never gets it, even when unlocked (role stays CAR_SEAT for this check).
                 onAreWeThereYet = if (trip.active && connected && role.seesEta) ({ tripShownAt = SystemClock.elapsedRealtime() }) else null,
                 onGames = if (connected && role.canStartGames) ({ pickingGame = true }) else null,
+                onBluetoothTiming = if (bluetooth && hasMediaFor(state, connected)) ({ showBtTiming = true }) else null,
             )
         }
         // Games: picker (Navigator), "join?" prompt (anyone who can play), and the game itself for players.
@@ -263,6 +269,9 @@ fun TabletRoot(activity: Activity, onLeaveTablet: () -> Unit) {
         if (connected) NoticeOverlay(notice, activity)
     }
 
+    if (showBtTiming) {
+        BluetoothTimingDialog(btOffset, onChange = { btOffset = it; Prefs.btAudioOffsetMs = it }, onDismiss = { showBtTiming = false })
+    }
     if (showSettings) {
         TabletSettingsDialog(
             hqApkUrl = welcome?.takeIf { it.hqVersionCode > BuildConfig.VERSION_CODE && connected(conn) }
@@ -361,6 +370,7 @@ private fun KidControls(
     alwaysVisible: Boolean,
     onAreWeThereYet: (() -> Unit)? = null,
     onGames: (() -> Unit)? = null,
+    onBluetoothTiming: (() -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -398,7 +408,13 @@ private fun KidControls(
                     if (role.canBrowse) {
                         KidButton(Icons.AutoMirrored.Filled.List, "Videos", Kid.Teal, 56.dp) { onBrowse() }
                     }
-                    // Settings: small and plain, for grown-ups.
+                    // Small and plain, for grown-ups: Bluetooth timing (only with Bluetooth audio) and settings.
+                    onBluetoothTiming?.let { open ->
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { visible = false; open() },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.BluetoothAudio, "Bluetooth audio timing", tint = Color.White) }
+                    }
                     Box(
                         Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { onSettings() },
                         contentAlignment = Alignment.Center,
@@ -556,7 +572,11 @@ private fun TabletSettingsDialog(hqApkUrl: String?, hqVersion: String?, onDismis
                 OutlinedTextField(
                     value = manual, onValueChange = { manual = it.trim() }, singleLine = true,
                     label = { Text("HQ address (optional)") },
-                    supportingText = { Text("Only if it can't find HQ by itself. Shown in HQ's Settings.") },
+                    placeholder = { Text("e.g. 192.168.1.24") },
+                    supportingText = {
+                        Text("Only if it can't find HQ by itself: the numbers from HQ's Settings, no port needed. " +
+                            "Tap Done and it tries right away.")
+                    },
                 )
                 UpdateSection(hqApkUrl = hqApkUrl, hqVersion = hqVersion)
                 OutlinedButton(onClick = onLeave) { Text("Change device type") }
@@ -564,12 +584,40 @@ private fun TabletSettingsDialog(hqApkUrl: String?, hqVersion: String?, onDismis
         },
         confirmButton = {
             TextButton(onClick = {
-                if (manual != Prefs.manualHqHost.orEmpty()) {
-                    Prefs.manualHqHost = manual
+                val typed = cleanHost(manual)
+                if (typed != Prefs.manualHqHost.orEmpty() || !connected(conn)) {
+                    Prefs.manualHqHost = typed
                     Tablet.reconnect()
                 }
                 onDismiss()
             }) { Text("Done") }
         },
+    )
+}
+
+private fun hasMediaFor(state: io.github.amruthwo.roadtriphero.core.PlaybackState, connected: Boolean) = connected && state.media != null
+
+/** Bluetooth headphones add a delay; this nudges this tablet's timing while they're connected. */
+@Composable
+private fun BluetoothTimingDialog(offsetMs: Int, onChange: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Bluetooth timing") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Bluetooth headphones can lag. If the sound is behind the car or the other tablets, tap " +
+                    "\"Sound earlier\". Only used while Bluetooth audio is connected.", style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ onChange((offsetMs - 50).coerceAtLeast(-1000)) }, Modifier.weight(1f)) { FitText("Sound earlier") }
+                    Text(
+                        when { offsetMs < 0 -> "${-offsetMs} ms\nearlier"; offsetMs > 0 -> "$offsetMs ms\nlater"; else -> "0 ms" },
+                        fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
+                    )
+                    OutlinedButton({ onChange((offsetMs + 50).coerceAtMost(1000)) }, Modifier.weight(1f)) { FitText("Sound later") }
+                }
+                if (offsetMs != 0) TextButton({ onChange(0) }) { Text("Reset") }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Done") } },
     )
 }

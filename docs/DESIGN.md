@@ -74,6 +74,17 @@ on port 47631, which also serves `/apk` for updates.
   the same size, 720p or 480p, one at a time on the main looper. The converted copy keeps the library id, swaps
   in only when that video isn't on any screen, and can be undone (the original file is never touched).
 
+**Done in v0.5.1 (first device notes):**
+- labels shrink to fit (ui/FitText.kt, Compose autoSize) instead of being cut off; game pills in a row share it
+- HQ Settings cards: full width on phones, equal-size tiles on bigger screens (ui/Tiles.kt); rename HQ
+- Trip Prep: nothing ticked to start; quick picks (won't play on iPads / heavy / both / none); only videos that
+  need fixing are listed (switch to show all); converted ones listed apart with Undo
+- library search (core `Folders.search`, mirrored in app.js): every word, any order, accents ignored
+- Bluetooth timing: a tablet-local offset (`Prefs.btAudioOffsetMs`) added only while Bluetooth audio is
+  connected; set from the player's corner button. Not on the web (browsers can't tell Bluetooth apart).
+- browser QR: with the car Wi-Fi on, two codes (join Wi-Fi, then open the player), since one QR holds one thing
+- manual HQ address accepts "http://", a port or a path; Done retries even if unchanged
+
 **Next, roughly in order:**
 1. Real-trip feedback on v0.5 (own shows and Trip Prep especially).
 2. Ideas: more coloring pictures, per-tablet messages, a "how far have we come" trip summary.

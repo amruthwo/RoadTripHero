@@ -40,6 +40,9 @@ button:disabled { opacity:.35; }
 .tab.active.purple { background:var(--purple); color:var(--ink); }
 .tab:not(.active) { background:rgba(255,255,255,.12) !important; }
 .spacer { flex:1; }
+#search-wrap { margin:0 0 12px; }
+#search { width:100%; box-sizing:border-box; font-size:20px; padding:14px 22px; border-radius:28px; border:0; background:rgba(255,255,255,.12); color:#fff; outline:none; -webkit-appearance:none; }
+#search::placeholder { color:rgba(255,255,255,.6); }
 #browse-body { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; }
 .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:12px; padding-bottom:16px; }
 .tile { background:rgba(255,255,255,.06); border-radius:16px; padding:8px; }

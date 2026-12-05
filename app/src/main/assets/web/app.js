@@ -603,8 +603,21 @@ function listFolder(items, path) {
   return { folders: [...groups.values()].sort((a, b) => coll.compare(a.name, b.name)), videos: here.sort((a, b) => coll.compare(a.title, b.title)) };
 }
 
+// Same rules as Folders.search on Android: every word, any case, accents ignored.
+const fold = (s) => s.toLowerCase().normalize('NFD').replace(/\p{Mn}+/gu, '').replace(/[^\p{L}\p{N}]/gu, ' ');
+function searchLibrary(items, q) {
+  const words = fold(q).split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  return items.filter((m) => { const hay = fold(m.title + ' ' + (m.folder || '')); return words.every((w) => hay.includes(w)); })
+    .sort((a, b) => coll.compare(a.title, b.title));
+}
+$('#search').addEventListener('input', () => renderBrowse());
+$('#search').addEventListener('click', (e) => e.stopPropagation());
+
 function renderBrowse() {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', Number(t.dataset.tab) === browseTab));
+  $('#search-wrap').classList.toggle('hidden', browseTab !== 1 || !catalog.library.length);
   const body = $('#browse-body');
   const byId = new Map(catalog.library.map((m) => [m.id, m]));
   const thumb = (id, extra = '') => `<div class="thumb ${extra}" style="background-image:url('/thumb/${encodeURIComponent(id)}')">`;
@@ -627,9 +640,11 @@ function renderBrowse() {
     }).join('');
   } else if (browseTab === 1) {
     if (!catalog.library.length) { body.innerHTML = '<div class="empty">No videos on HQ yet.</div>'; return; }
-    const { folders, videos } = listFolder(catalog.library, folderPath);
+    const q = $('#search').value.trim();
+    const { folders, videos } = q ? { folders: [], videos: searchLibrary(catalog.library, q) } : listFolder(catalog.library, folderPath);
     let html = '';
-    if (folderPath) {
+    if (q && !videos.length) html += `<div class="empty">Nothing matches "${esc(q)}".</div>`;
+    if (folderPath && !q) {
       html += `<div class="crumb"><button class="round white" data-up aria-label="Back">${svg('back')}</button>
         <div class="name">${esc(folderPath.split('/').pop())}</div>
         <button class="pill" data-queue-folder="${esc(folderPath)}">${svg('add')} Add all to Up next</button></div>`;
@@ -638,7 +653,7 @@ function renderBrowse() {
     html += folders.map((f) => `<div class="tile" data-open="${esc(f.path)}"><div class="thumb folder-thumb">${svg('folder')}</div>
       <div class="tile-text" style="margin-top:8px"><div class="t1">${esc(f.name)}</div><div class="t2">${f.count} video${f.count === 1 ? '' : 's'}</div></div></div>`).join('');
     html += videos.map((m) => `<div class="tile" data-select="${esc(m.id)}">${thumb(m.id)}<div class="play">${svg('play')}</div></div>
-      <div class="tile-row"><div class="tile-text"><div class="t1">${esc(m.title)}</div><div class="t2">${fmt(m.durationMs)}</div></div>
+      <div class="tile-row"><div class="tile-text"><div class="t1">${esc(m.title)}</div><div class="t2">${q && m.folder ? esc(m.folder.replace(/\//g, ' › ')) + ' · ' : ''}${fmt(m.durationMs)}</div></div>
       <button class="round teal" data-queue="${esc(m.id)}" aria-label="Add to Up next">${svg('add')}</button></div></div>`).join('');
     body.innerHTML = html + '</div>';
   } else {

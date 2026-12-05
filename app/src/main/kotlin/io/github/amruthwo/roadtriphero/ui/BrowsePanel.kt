@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -113,6 +117,7 @@ fun BrowsePanel(onClose: () -> Unit) {
     val catalog by Tablet.catalog.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var folderPath by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     val byId = catalog.library.associateBy { it.id }
     fun send(c: Command) = Tablet.send(c)
 
@@ -166,8 +171,29 @@ fun BrowsePanel(onClose: () -> Unit) {
             }
             BrowseTab.ALL -> {
                 if (catalog.library.isEmpty()) EmptyText("No videos on HQ yet.")
-                val (folders, videos) = Folders.list(catalog.library, folderPath)
-                if (folderPath.isNotEmpty()) {
+                val searching = query.isNotBlank()
+                val (folders, videos) = if (searching) emptyList<FolderEntry>() to Folders.search(catalog.library, query)
+                    else Folders.list(catalog.library, folderPath)
+                if (catalog.library.isNotEmpty()) {
+                    TextField(
+                        query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
+                        placeholder = { Text("Search", fontSize = 20.sp) },
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 20.sp),
+                        leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        trailingIcon = { if (searching) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear search") } },
+                        shape = RoundedCornerShape(28.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.White.copy(alpha = 0.12f), unfocusedContainerColor = Color.White.copy(alpha = 0.12f),
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            focusedLeadingIconColor = Color.White, unfocusedLeadingIconColor = Color.White.copy(alpha = 0.7f),
+                            focusedTrailingIconColor = Color.White, unfocusedTrailingIconColor = Color.White,
+                            focusedPlaceholderColor = Color.White.copy(alpha = 0.6f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = Kid.Yellow,
+                        ),
+                    )
+                    if (searching && videos.isEmpty()) EmptyText("Nothing matches \"${query.trim()}\".")
+                }
+                if (folderPath.isNotEmpty() && !searching) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                         RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", Color.White) { folderPath = Folders.parent(folderPath) }
                         Spacer(Modifier.width(16.dp))

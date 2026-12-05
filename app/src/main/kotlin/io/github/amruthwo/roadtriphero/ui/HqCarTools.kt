@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.amruthwo.roadtriphero.core.DeviceConfig
 import io.github.amruthwo.roadtriphero.core.Folders
 import io.github.amruthwo.roadtriphero.core.NoticeKind
@@ -80,7 +82,7 @@ fun CarToolsCard() {
     var messaging by remember { mutableStateOf(false) }
     var quietPicking by remember { mutableStateOf(false) }
 
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (notice.kind) {
                 NoticeKind.REST_STOP -> {
@@ -120,10 +122,10 @@ fun CarToolsCard() {
 
 @Composable
 private fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick, modifier.heightIn(min = 64.dp), contentPadding = ButtonDefaults.ContentPadding) {
+    FilledTonalButton(onClick, modifier.heightIn(min = 64.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null)
-            Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+            FitText(label, maxSize = MaterialTheme.typography.labelLarge.fontSize, minSize = 9.sp, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

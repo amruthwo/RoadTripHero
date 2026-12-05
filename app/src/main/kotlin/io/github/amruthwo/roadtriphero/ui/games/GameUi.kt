@@ -64,6 +64,9 @@ import io.github.amruthwo.roadtriphero.core.Player
 import io.github.amruthwo.roadtriphero.core.TallyEntry
 import io.github.amruthwo.roadtriphero.core.ColoringCanvas
 import io.github.amruthwo.roadtriphero.ui.Kid
+import io.github.amruthwo.roadtriphero.ui.FitText
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 
@@ -102,15 +105,21 @@ private val GameKind.color: Color
  * matching pairs, so they line up), small for the header (End, Close).
  */
 @Composable
-private fun Pill(text: String, color: Color, enabled: Boolean = true, big: Boolean = false, onClick: () -> Unit) {
+private fun Pill(text: String, color: Color, enabled: Boolean = true, big: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.height(if (big) 72.dp else 52.dp).widthIn(min = if (big) 220.dp else 120.dp)
+        // In a row, pills share the space (see [RowPill]); the label shrinks rather than getting cut off.
+        modifier.height(if (big) 72.dp else 52.dp).defaultMinSize(minWidth = if (big) 220.dp else 120.dp)
             .clip(RoundedCornerShape(40.dp)).background(if (enabled) color else color.copy(alpha = 0.35f))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = if (big) 32.dp else 22.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = Kid.Ink, fontSize = if (big) 24.sp else 18.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+    ) { FitText(text, color = Kid.Ink, maxSize = if (big) 24.sp else 18.sp, minSize = 12.sp, fontWeight = FontWeight.Bold) }
 }
+
+/** A pill side by side with others: they split the row evenly when it's narrow. */
+@Composable
+private fun RowScope.RowPill(text: String, color: Color, enabled: Boolean = true, big: Boolean = true, onClick: () -> Unit) =
+    Pill(text, color, enabled, big, Modifier.weight(1f, fill = false), onClick)
 
 /** The big game picker (Navigator/HQ). */
 @Composable
@@ -166,8 +175,8 @@ fun JoinPrompt(state: GameState, onJoin: () -> Unit, onSkip: () -> Unit) {
             Text("$host started ${kind.title}!", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text("Want to play?", color = Color.White, fontSize = 22.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Pill("Join!", Kid.Yellow, big = true, onClick = onJoin)
-                Pill("No thanks", Color.White, big = true, onClick = onSkip)
+                RowPill("Join!", Kid.Yellow, big = true, onClick = onJoin)
+                RowPill("No thanks", Color.White, big = true, onClick = onSkip)
             }
         }
     }
@@ -281,11 +290,11 @@ private fun Lobby(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (!joined) Pill("Join", Kid.Yellow, big = true, onClick = onJoin) else if (!runner) Pill("Leave", Color.White, big = true, onClick = onLeave)
+            if (!joined) RowPill("Join", Kid.Yellow, onClick = onJoin) else if (!runner) RowPill("Leave", Color.White, onClick = onLeave)
             if (runner) {
                 val enough = state.players.size >= kind.minPlayers
-                Pill(if (enough) "Start!" else "Need ${kind.minPlayers} players", Kid.Teal, enabled = enough, big = true, onClick = onStart)
-                Pill("Cancel", Color.White, big = true, onClick = onCancel)
+                RowPill(if (enough) "Start!" else "Need ${kind.minPlayers} players", Kid.Teal, enabled = enough, onClick = onStart)
+                RowPill("Cancel", Color.White, big = true, onClick = onCancel)
             } else Text("Waiting for the game to start…", color = Color.White, fontSize = 18.sp)
         }
     }
@@ -315,9 +324,9 @@ private fun Finished(state: GameState, runner: Boolean, onAgain: () -> Unit, onD
         )
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (runner) {
-                Pill("Play again", Kid.Yellow, big = true, onClick = onAgain)
-                Pill("Done", Color.White, big = true, onClick = onDone)
-            } else Pill("Close", Color.White, big = true, onClick = onClose)
+                RowPill("Play again", Kid.Yellow, big = true, onClick = onAgain)
+                RowPill("Done", Color.White, big = true, onClick = onDone)
+            } else RowPill("Close", Color.White, onClick = onClose)
         }
         if (state.tally.isNotEmpty()) TallyLine(state.tally)
     }

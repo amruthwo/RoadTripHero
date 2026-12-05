@@ -57,8 +57,14 @@ object Prefs {
         get() = sp.getString("lastHqHost", null)
         set(v) = sp.edit { putString("lastHqHost", v) }
 
+    /** This tablet's own extra audio timing, used only while Bluetooth audio is connected. */
+    var btAudioOffsetMs: Int
+        get() = sp.getInt("btAudioOffsetMs", 0)
+        set(v) = sp.edit { putInt("btAudioOffsetMs", v) }
+
+    /** Typed by hand, so tidy it up: "http://192.168.1.24:47631/ " → "192.168.1.24". */
     var manualHqHost: String?
-        get() = sp.getString("manualHqHost", null)?.takeIf { it.isNotBlank() }
+        get() = sp.getString("manualHqHost", null)?.let(::cleanHost)?.takeIf { it.isNotBlank() }
         set(v) = sp.edit { putString("manualHqHost", v) }
 
     /** Learned: how long before the target time we must call play() for sound to start on time. */
@@ -180,3 +186,10 @@ object Prefs {
         get() = sp.getInt("hqAudioOffsetMs", 0)
         set(v) = sp.edit { putInt("hqAudioOffsetMs", v) }
 }
+
+/** The host part of what someone typed: drops spaces, "http://", a port and any path. */
+fun cleanHost(typed: String): String =
+    typed.trim().substringAfter("://").substringBefore('/').let { h ->
+        if (h.startsWith("[")) h.substringAfter('[').substringBefore(']') // [ipv6]:port
+        else if (h.count { it == ':' } == 1) h.substringBefore(':') else h
+    }.trim()

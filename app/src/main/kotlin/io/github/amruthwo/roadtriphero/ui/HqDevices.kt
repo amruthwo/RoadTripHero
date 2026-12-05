@@ -32,6 +32,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,7 +87,7 @@ internal fun DevicesScreen() {
         item { CarWifiCard() }
         item { BrowserCard() }
         item {
-            Card {
+            Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     SettingSwitch("Wait for the slowest tablet", "Pause everyone if one tablet is still loading", wait) {
                         Hq.waitForSlowest.value = it; Hq.pushAllConfigs()
@@ -125,7 +127,7 @@ private fun DeviceCard(d: DeviceEntry) {
     var renaming by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val cfg = d.config
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(12.dp).clip(RoundedCornerShape(6.dp))
@@ -220,7 +222,7 @@ private fun CarWifiCard() {
     val st by CarWifi.state.collectAsState()
     var fiveGhz by remember { mutableStateOf(Prefs.carWifi5Ghz) }
     var showQr by remember { mutableStateOf(false) }
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Wifi, null)
@@ -291,7 +293,7 @@ internal fun BrowserCard() {
     val wifi by CarWifi.state.collectAsState()
     val urls = remember(wifi) { browserUrls() }
     var showQr by remember { mutableStateOf(false) }
-    Card {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("iPads & other browsers", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -303,10 +305,29 @@ internal fun BrowserCard() {
                 Text("Not on any network yet. Start the car Wi-Fi above.", style = MaterialTheme.typography.bodySmall)
             } else {
                 Text(urls.joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
-                if (showQr) QrCode(urls.first(), Modifier.size(220.dp).align(Alignment.CenterHorizontally))
+                val creds = (wifi as? CarWifi.State.On)?.credentials
+                TextButton(onClick = { showQr = !showQr }) {
+                    Text(if (showQr) "Hide QR codes" else if (creds != null) "Show QR codes" else "Show QR code")
+                }
+                // A QR code holds one thing, so with the car Wi-Fi on there are two: scan the first with the
+                // iPad camera to join, then the second to open the player.
+                if (showQr) Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                ) {
+                    if (creds != null) QrStep("1. Join car Wi-Fi", CarWifi.qrText(creds), Modifier.weight(1f, fill = false))
+                    QrStep(if (creds != null) "2. Open the player" else "Open the player", urls.first(), Modifier.weight(1f, fill = false))
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun QrStep(label: String, text: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        QrCode(text, Modifier.sizeIn(maxWidth = 200.dp).aspectRatio(1f))
     }
 }
 

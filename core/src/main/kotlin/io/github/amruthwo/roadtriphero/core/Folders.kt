@@ -27,6 +27,23 @@ data class FolderEntry(val name: String, val path: String, val videoCount: Int, 
 
 /** Folder browsing over a flat list of videos that each carry a folder path like "Movies/Pixar". */
 object Folders {
+    /**
+     * Videos whose title or folder contains every word of [query] (any case, accents ignored),
+     * sorted by title. Words can be partial and in any order: "season 2 blu" finds "Bluey/Season 2".
+     */
+    fun search(items: List<MediaInfo>, query: String): List<MediaInfo> {
+        val words = fold(query).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        return items.filter { m -> val hay = fold(m.title + " " + m.folder); words.all { it in hay } }
+            .sortedWith(compareBy(NaturalOrder) { it.title })
+    }
+
+    /** Lowercase, accents off, punctuation to spaces: "Pokémon: Season 1" → "pokemon  season 1". */
+    fun fold(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]"), " ")
+
     fun isInside(folder: String, path: String): Boolean =
         path.isEmpty() || folder == path || folder.startsWith("$path/")
 

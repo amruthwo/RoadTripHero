@@ -21,6 +21,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -89,7 +92,7 @@ fun TripPrepCard() {
     if (open) TripPrepDialog { open = false }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun TripPrepDialog(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -97,12 +100,16 @@ private fun TripPrepDialog(onClose: () -> Unit) {
     val checks by TripPrep.checks.collectAsState()
     val jobs by TripPrep.jobs.collectAsState()
     var quality by remember { mutableStateOf(TripPrep.Quality.HD720) }
-    // Start with the videos that need it ticked.
-    val chosen = remember {
-        mutableStateListOf<String>().apply {
-            addAll(library.filter { it.originalUri == null && checks[it.id]?.issues?.isNotEmpty() == true }.map { it.id })
-        }
-    }
+    var showAll by remember { mutableStateOf(false) }
+    // Nothing ticked to start: pick a few, or use the quick picks.
+    val chosen = remember { mutableStateListOf<String>() }
+    val notConverted = library.filter { it.originalUri == null }
+    val ipad = notConverted.filter { TripPrep.Issue.IPAD in (checks[it.id]?.issues ?: emptySet()) }.map { it.id }
+    val heavy = notConverted.filter { TripPrep.Issue.HEAVY in (checks[it.id]?.issues ?: emptySet()) }.map { it.id }
+    val needs = notConverted.filter { checks[it.id]?.issues?.isNotEmpty() == true }
+    val shown = if (showAll) notConverted else needs
+    val converted = library.filter { it.originalUri != null }
+    val used = remember(jobs, library) { TripPrep.usedBytes(context) }
     LaunchedEffect(Unit) { TripPrep.cleanOrphans(context) }
     val free = remember(jobs) { TripPrep.freeBytes(context) }
     val needed = library.filter { it.id in chosen }.sumOf { TripPrep.estimateBytes(it, quality) }
@@ -132,7 +139,9 @@ private fun TripPrepDialog(onClose: () -> Unit) {
         ) { pad ->
             LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Text("Makes MP4 copies that play on every tablet and iPad. Your original files stay as they are. " +
+                    Text("Makes MP4 copies that play on every tablet and iPad, using the phone's video hardware. " +
+                        "Your original files stay as they are. Copies are kept in Road Trip Hero's own storage on this phone " +
+                        "(${size(used)} so far) and are removed if you uninstall the app. " +
                         "Keep HQ open while it works; it's quicker with the phone plugged in.",
                         style = MaterialTheme.typography.bodyMedium)
                 }
@@ -174,8 +183,27 @@ private fun TripPrepDialog(onClose: () -> Unit) {
                         }
                     }
                 }
-                item { Text("Videos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
-                items(library, key = { it.id }) { item ->
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(if (showAll) "All videos (${shown.size})" else "Need fixing (${needs.size})",
+                            style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text("Show all", style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.width(8.dp))
+                        Switch(showAll, { showAll = it; if (!it) chosen.retainAll(needs.map { n -> n.id }.toSet()) })
+                    }
+                }
+                item {
+                    // Quick picks: each replaces what's ticked.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val pick = { ids: Collection<String> -> chosen.clear(); chosen.addAll(ids); Unit }
+                        if (ipad.isNotEmpty()) AssistChip({ pick(ipad) }, { Text("Won't play on iPads (${ipad.size})") })
+                        if (heavy.isNotEmpty()) AssistChip({ pick(heavy) }, { Text("Heavy (${heavy.size})") })
+                        if (ipad.isNotEmpty() && heavy.isNotEmpty()) AssistChip({ pick((ipad + heavy).distinct()) }, { Text("Both (${(ipad + heavy).distinct().size})") })
+                        if (chosen.isNotEmpty()) AssistChip({ chosen.clear() }, { Text("Select none") })
+                    }
+                }
+                if (shown.isEmpty()) item { Text("Nothing needs fixing. 👍", style = MaterialTheme.typography.bodyMedium) }
+                items(shown, key = { it.id }) { item ->
                     val c = checks[item.id]
                     val on = item.id in chosen
                     Row(Modifier.fillMaxWidth().clickable { if (on) chosen -= item.id else chosen += item.id }.padding(vertical = 4.dp),
@@ -189,15 +217,27 @@ private fun TripPrepDialog(onClose: () -> Unit) {
                                 listOfNotNull(
                                     if (item.width > 0) "${minOf(item.width, item.height)}p" else null,
                                     c?.sizeBytes?.takeIf { it > 0 }?.let(size),
-                                    if (item.originalUri != null) "converted ✓" else null,
                                 ).joinToString(" · ") + (c?.issues?.takeIf { it.isNotEmpty() }?.joinToString(prefix = " · ") { it.label } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (c?.issues?.isNotEmpty() == true && item.originalUri == null) MaterialTheme.colorScheme.error
+                                color = if (c?.issues?.isNotEmpty() == true) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                             )
                         }
-                        if (item.originalUri != null) TextButton({ TripPrep.undo(context, item) }, enabled = !Hq.isShowing(item.id)) { Text("Undo") }
+                    }
+                }
+                if (converted.isNotEmpty()) {
+                    item { Text("Converted (${converted.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+                    items(converted, key = { "c:" + it.id }) { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Thumbnail(item, Modifier.size(width = 80.dp, height = 45.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${minOf(item.width, item.height)}p MP4", style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton({ TripPrep.undo(context, item) }, enabled = !Hq.isShowing(item.id)) { Text("Undo") }
+                        }
                     }
                 }
             }

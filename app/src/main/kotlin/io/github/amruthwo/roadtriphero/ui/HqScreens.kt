@@ -56,6 +56,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -193,7 +195,7 @@ private fun RemoteScreen(onOpenLibrary: () -> Unit) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Card {
+            Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Thumbnail(current, Modifier.size(width = 112.dp, height = 63.dp))
@@ -325,14 +327,17 @@ private fun LibraryScreen() {
     val state by Hq.state.collectAsState()
     var path by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     var confirmRemove by remember { mutableStateOf<FolderEntry?>(null) }
     val byId = library.associateBy { it.id }
-    val (folders, videos) = Folders.list(catalog.library, path)
+    val searching = query.isNotBlank()
+    val (folders, videos) = if (searching) emptyList<FolderEntry>() to Folders.search(catalog.library, query)
+        else Folders.list(catalog.library, path)
     // If the folder we're in was removed, go back up to one that still exists.
     LaunchedEffect(catalog.library, path) {
         if (path.isNotEmpty() && catalog.library.none { Folders.isInside(it.folder, path) }) path = Folders.parent(path)
     }
-    BackHandler(enabled = path.isNotEmpty()) { path = Folders.parent(path) }
+    BackHandler(enabled = path.isNotEmpty() || searching) { if (searching) query = "" else path = Folders.parent(path) }
 
     fun runImport(label: String, block: suspend () -> Int) {
         busy = label
@@ -373,8 +378,19 @@ private fun LibraryScreen() {
             }
         }
         busy?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
-        if (path.isEmpty()) item { TripPrepCard() }
-        if (path.isNotEmpty()) {
+        if (library.isNotEmpty()) item {
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Search videos") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                trailingIcon = { if (searching) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear search") } },
+            )
+        }
+        if (searching) {
+            item { Text(if (videos.isEmpty()) "No videos match." else "${videos.size} found", style = MaterialTheme.typography.bodySmall) }
+        }
+        if (path.isEmpty() && !searching) item { TripPrepCard() }
+        if (path.isNotEmpty() && !searching) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { path = Folders.parent(path) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up one folder") }
@@ -416,7 +432,8 @@ private fun LibraryScreen() {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(formatTime(item.durationMs) + (if (item.height > 0) " · ${item.height}p" else "") +
+                        Text((if (searching && m.folder.isNotEmpty()) m.folder.replace("/", " › ") + " · " else "") +
+                            formatTime(item.durationMs) + (if (item.height > 0) " · ${item.height}p" else "") +
                             (if (item.id == state.media?.id) " · now playing" else ""), style = MaterialTheme.typography.bodySmall)
                     }
                     IconButton(onClick = { Hq.queueAdd(item.id) }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to Up next") }

@@ -78,68 +78,82 @@ internal fun HqSettingsScreen(onLeaveHq: () -> Unit) {
     val context = LocalContext.current
     val offset by Hq.hqAudioOffsetMs.collectAsState()
     var confirmLeave by remember { mutableStateOf(false) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Regular hotspot (alternative)", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "The car Wi-Fi on the Devices tab is easiest. If you'd rather share this phone's internet, " +
-                            "stop the car Wi-Fi (it stays off), turn on the regular hotspot, and connect each tablet once.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    OutlinedButton(onClick = {
-                        val tether = Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.TetherSettings"))
-                        try { context.startActivity(tether) } catch (e: ActivityNotFoundException) {
-                            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-                        } catch (e: SecurityException) {
-                            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-                        }
-                    }) { Text("Open hotspot settings") }
-                    Text("HQ addresses (type one into a tablet if it can't find HQ):", style = MaterialTheme.typography.bodySmall)
-                    Net.localIpv4().forEach { (iface, ip) ->
-                        Text("$ip   ($iface)", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+    var renaming by remember { mutableStateOf(false) }
+    var hqName by remember { mutableStateOf(Prefs.deviceName) }
+    Tiles(listOf(
+        {
+            TileCard {
+                Text("Regular hotspot (alternative)", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "The car Wi-Fi on the Devices tab is easiest. If you'd rather share this phone's internet, " +
+                        "stop the car Wi-Fi (it stays off), turn on the regular hotspot, and connect each tablet once.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(onClick = {
+                    val tether = Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.TetherSettings"))
+                    try { context.startActivity(tether) } catch (e: ActivityNotFoundException) {
+                        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                    } catch (e: SecurityException) {
+                        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
                     }
+                }) { Text("Open hotspot settings") }
+                Text("HQ addresses (type one into a tablet if it can't find HQ):", style = MaterialTheme.typography.bodySmall)
+                Net.localIpv4().forEach { (iface, ip) ->
+                    Text("$ip   ($iface)", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
             }
-        }
-        item {
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This phone's audio timing", style = MaterialTheme.typography.titleMedium)
-                    Text("If the car stereo sounds ahead of or behind the tablets, nudge it here.", style = MaterialTheme.typography.bodySmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { Hq.hqAudioOffsetMs.value = offset - 10; Hq.pushAllConfigs() }) { Text("−10 ms") }
-                        Text("$offset ms", fontFamily = FontFamily.Monospace)
-                        TextButton(onClick = { Hq.hqAudioOffsetMs.value = offset + 10; Hq.pushAllConfigs() }) { Text("+10 ms") }
+        },
+        {
+            TileCard {
+                Text("This phone's audio timing", style = MaterialTheme.typography.titleMedium)
+                Text("If the car stereo sounds ahead of or behind the tablets, nudge it here.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { Hq.hqAudioOffsetMs.value = offset - 10; Hq.pushAllConfigs() }) { Text("−10 ms") }
+                    Text("$offset ms", fontFamily = FontFamily.Monospace)
+                    TextButton(onClick = { Hq.hqAudioOffsetMs.value = offset + 10; Hq.pushAllConfigs() }) { Text("+10 ms") }
+                }
+            }
+        },
+        {
+            TileCard {
+                Text("Updates", style = MaterialTheme.typography.titleMedium)
+                UpdateSection()
+                Text("Tablets connected to HQ can update straight from this phone, no internet needed.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        {
+            TileCard {
+                Text("About", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("This phone: $hqName", style = MaterialTheme.typography.bodyLarge)
+                        Text("Road Trip Hero ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton(onClick = { renaming = true }) { Text("Rename") }
                 }
+                Text("Free software under the GNU GPL v3 or later.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}")))
+                }) { Text("Source code on GitHub") }
+                OutlinedButton(onClick = { confirmLeave = true }) { Text("Stop HQ and change device type") }
             }
-        }
-        item {
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Updates", style = MaterialTheme.typography.titleMedium)
-                    UpdateSection()
-                    Text("Tablets connected to HQ can update straight from this phone, no internet needed.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        item {
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("About", style = MaterialTheme.typography.titleMedium)
-                    Text("Road Trip Hero ${BuildConfig.VERSION_NAME} · ${Prefs.deviceName}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Free software under the GNU GPL v3 or later.", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}")))
-                    }) { Text("Source code on GitHub") }
-                    OutlinedButton(onClick = { confirmLeave = true }) { Text("Stop HQ and change device type") }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(24.dp)) }
+        },
+    ))
+    if (renaming) {
+        var text by remember { mutableStateOf(hqName) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename this phone") },
+            text = { OutlinedTextField(text, { text = it.take(30) }, singleLine = true, supportingText = { Text("Tablets see this name.") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (text.isNotBlank()) { Prefs.deviceName = text.trim(); hqName = Prefs.deviceName }
+                    renaming = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+        )
     }
     if (confirmLeave) {
         AlertDialog(

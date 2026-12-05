@@ -53,15 +53,26 @@ class HeadphoneMonitor(context: Context) {
     private val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val _connected = MutableStateFlow(check())
     val connected: StateFlow<Boolean> = _connected
+    private val _bluetooth = MutableStateFlow(checkBluetooth())
+    /** Bluetooth audio is connected: its delay (often 100–300 ms) may need a nudge. */
+    val bluetooth: StateFlow<Boolean> = _bluetooth
 
     private val callback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) { _connected.value = check() }
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) { _connected.value = check() }
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) { refresh() }
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) { refresh() }
     }
 
     init { am.registerAudioDeviceCallback(callback, null) }
 
     fun release() = am.unregisterAudioDeviceCallback(callback)
+
+    private fun refresh() { _connected.value = check(); _bluetooth.value = checkBluetooth() }
+
+    private fun checkBluetooth(): Boolean {
+        val types = mutableSetOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        if (Build.VERSION.SDK_INT >= 31) types += AudioDeviceInfo.TYPE_BLE_HEADSET
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in types }
+    }
 
     private fun check(): Boolean {
         val types = mutableSetOf(
