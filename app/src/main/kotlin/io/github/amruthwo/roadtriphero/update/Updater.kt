@@ -59,19 +59,23 @@ object Updater {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val out = File(dir, "RoadTripHero-update.apk")
-        var conn = URL(url).openConnection() as HttpURLConnection
-        // Follow redirects manually: GitHub redirects across hosts, which HttpURLConnection won't do for https->https on all versions.
-        repeat(5) {
+        // Follow redirects by hand: GitHub sends release downloads to another host, which
+        // HttpURLConnection won't follow on every Android version.
+        var current = URL(url)
+        var conn: HttpURLConnection
+        var hops = 0
+        while (true) {
+            conn = current.openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("User-Agent", "RoadTripHero-Updater")
             conn.connectTimeout = 10_000
             conn.readTimeout = 30_000
             val code = conn.responseCode
-            if (code in 300..399) {
-                val loc = conn.getHeaderField("Location")
-                conn.disconnect()
-                conn = URL(URL(url), loc).openConnection() as HttpURLConnection
-            } else return@repeat
+            if (code !in 300..399) break
+            val loc = conn.getHeaderField("Location") ?: break
+            conn.disconnect()
+            if (++hops > 5) error("Download failed: too many redirects")
+            current = URL(current, loc)
         }
         try {
             if (conn.responseCode !in 200..299) error("Download failed: HTTP ${conn.responseCode}")
