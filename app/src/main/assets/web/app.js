@@ -134,7 +134,7 @@ let ws = null, connected = false, started = false;
 let state = null, lastEpoch = -1, config = { name: '', role: 'PASSENGER', audioMode: 'HEADPHONES_ONLY', audioOffsetMs: 0, showSyncStats: false };
 let catalog = { library: [], playlist: [], currentIndex: -1, bookmarks: [] };
 let unsupported = null;
-let errSamples = [], loadStuckSince = 0, priming = false, lastErrorRetry = 0;
+let errSamples = [], loadStuckSince = 0, priming = false, lastPrime = 0, lastErrorRetry = 0;
 let loadedPath = null, scheduledAnchor = null, startTimer = null, errEma = null, syncErr = 0, learnAt = null;
 let startLatencyMs = Number(localStorage.rthStartLatency || 120);
 const role = () => ROLES[config.role] || ROLES.PASSENGER;
@@ -291,8 +291,8 @@ function tick() {
   }
   if (unsupported) return;
   // iOS doesn't fetch anything until play() is called, so prime it (play, then pause once data arrives).
-  if (started && video.readyState === 0 && video.paused && !priming) {
-    priming = true;
+  if (started && video.readyState === 0 && video.paused && !priming && performance.now() - lastPrime > 1500) {
+    priming = true; lastPrime = performance.now();
     video.play().then(() => { if (!(state && state.playing && clock.toServer(nowNs()) >= state.anchorServerNs)) video.pause(); })
       .catch(() => {}).finally(() => { priming = false; });
   }
