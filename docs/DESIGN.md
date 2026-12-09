@@ -102,16 +102,16 @@ on port 47631, which also serves `/apk` for updates.
 - README screenshots of the player (playback, Up next, search), made in headless Chromium with a fake HQ.
 
 **Done in v0.5.4:**
-- the tour shows real screenshots (res/drawable-nodpi/tour_*.webp): captured over adb from a demo library of
-  made-up shows, cropped, with a yellow ring on the key control; IPs blurred. Picture beside the words on wide
-  screens, above them on phones. README gains an "On the HQ phone" gallery.
-
-**Done in v0.5.4:**
 - the tour shows real screenshots (res/drawable-nodpi/tour_*.webp), captured over adb from a demo library of
   made-up shows, cropped, with a yellow ring on the key control; IPs blurred. Picture beside the words on wide
   screens, above them on phones. New cards: "On the road" (what the tablets show for a message, rest stop and
   quiet time) and "Are we there yet?" (HQ's trip card next to the tablet pop-up); tablet roles side by side.
 - README: an "On the HQ phone" gallery and Android tablet captures for the road tools.
+
+**Done in v0.5.5:**
+- playback controls fit narrow screens (a phone held upright): the five middle buttons size to the width as
+  well as the height, and the top buttons and title shrink and stack. Same fix in the Android app and the web
+  player.
 
 **Next, roughly in order:**
 1. Real-trip feedback on v0.5 (own shows and Trip Prep especially).

@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -391,50 +392,60 @@ private fun KidControls(
         Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { if (visible) visible = false else touch() }) }
     ) {
         AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().background(if (hasMedia) Color.Black.copy(alpha = 0.45f) else Color.Transparent)) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(if (hasMedia) Color.Black.copy(alpha = 0.45f) else Color.Transparent)) {
+                // A phone held upright is narrow: smaller top buttons, and the title goes below them.
+                val narrow = maxWidth < 600.dp
+                val topSize = if (narrow) 48.dp else 56.dp
+                val plainSize = if (narrow) 42.dp else 48.dp
                 Row(
-                    Modifier.align(Alignment.TopEnd).padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.align(Alignment.TopEnd).padding(if (narrow) 12.dp else 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     onGames?.let { open ->
-                        KidButton(Icons.Filled.SportsEsports, "Games", Kid.Red, 56.dp) { visible = false; open() }
+                        KidButton(Icons.Filled.SportsEsports, "Games", Kid.Red, topSize) { visible = false; open() }
                     }
                     onAreWeThereYet?.let { show ->
-                        KidButton(Icons.Filled.Flag, "Are we there yet?", Kid.Yellow, 56.dp) { visible = false; show() }
+                        KidButton(Icons.Filled.Flag, "Are we there yet?", Kid.Yellow, topSize) { visible = false; show() }
                     }
                     if (role.canBrowse && hasMedia) {
-                        KidButton(Icons.Filled.BookmarkAdd, "Bookmark this spot", Kid.Purple, 56.dp) {
+                        KidButton(Icons.Filled.BookmarkAdd, "Bookmark this spot", Kid.Purple, topSize) {
                             touch(); Tablet.send(Command(CommandAction.BOOKMARK_ADD))
                         }
                     }
                     if (role.canBrowse) {
-                        KidButton(Icons.AutoMirrored.Filled.List, "Videos", Kid.Teal, 56.dp) { onBrowse() }
+                        KidButton(Icons.AutoMirrored.Filled.List, "Videos", Kid.Teal, topSize) { onBrowse() }
                     }
                     // Small and plain, for grown-ups: Bluetooth timing (only with Bluetooth audio) and settings.
                     onBluetoothTiming?.let { open ->
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { visible = false; open() },
+                            Modifier.size(plainSize).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { visible = false; open() },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.BluetoothAudio, "Bluetooth audio timing", tint = Color.White) }
                     }
                     Box(
-                        Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { onSettings() },
+                        Modifier.size(plainSize).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable { onSettings() },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
                 }
 
                 if (hasMedia) {
                     title?.let {
-                        Text(it, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.TopStart).padding(24.dp).fillMaxWidth(0.8f), maxLines = 1)
+                        Text(it, color = Color.White, fontSize = if (narrow) 18.sp else 22.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.align(Alignment.TopStart)
+                                .padding(start = 24.dp, end = 24.dp, top = if (narrow) 12.dp + topSize + 16.dp else 24.dp)
+                                .fillMaxWidth(if (narrow) 1f else 0.8f),
+                            maxLines = if (narrow) 2 else 1, overflow = TextOverflow.Ellipsis)
                     }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val big = minOf(maxHeight * 0.3f, 140.dp).coerceAtLeast(80.dp)
+                        // Five buttons in a row: play/pause plus four at 70%. Fit the height and the width.
+                        val gap = if (maxWidth < 600.dp) 10.dp else 20.dp
+                        val fitWidth = (maxWidth - 32.dp - gap * 4) / (1f + 4 * 0.7f)
+                        val big = minOf(maxHeight * 0.3f, 140.dp, fitWidth).coerceAtLeast(48.dp)
                         val small = big * 0.7f
                         Row(
                             Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (role.canSeek) {

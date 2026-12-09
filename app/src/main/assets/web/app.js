@@ -451,7 +451,11 @@ function render() {
   $('#games-btn').classList.toggle('hidden', !r.startGames);
   $('#bookmark-btn').classList.toggle('hidden', !eff.browse);
   $('#browse-btn').classList.toggle('hidden', !eff.browse);
-  const big = Math.max(80, Math.min(140, innerHeight * 0.3)), small = Math.round(big * 0.7);
+  // Five buttons in a row (play/pause + four at 70%): fit the height and the width (phones held upright).
+  const gap = innerWidth < 600 ? 10 : 20;
+  const fitWidth = (innerWidth - 32 - gap * 4) / (1 + 4 * 0.7);
+  const big = Math.max(48, Math.min(140, innerHeight * 0.3, fitWidth)), small = Math.round(big * 0.7);
+  $('#buttons').style.gap = gap + 'px';
   const btn = (icon, cls, size, label, action) => `<button class="kid ${cls}" style="width:${size}px;height:${size}px" aria-label="${label}" data-act="${action}">${svg(icon)}</button>`;
   let html = '';
   if (eff.seek) html += btn('prev', 'teal', small, 'Previous', 'PREVIOUS') + btn('back10', 'purple', small, 'Back 10 seconds', 'BACK10');
